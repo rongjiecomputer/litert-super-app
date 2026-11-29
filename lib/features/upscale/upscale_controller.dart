@@ -75,7 +75,7 @@ class UpscaleController extends ChangeNotifier {
   RunMetrics? lastRun;
   final List<RunMetrics> history = [];
 
-  InferenceWorker? _worker;
+  WorkerClient? _client;
   final _rss = RssSampler();
   bool _disposed = false;
 
@@ -101,20 +101,28 @@ class UpscaleController extends ChangeNotifier {
 
   // ---- model lifecycle -------------------------------------------------------
 
-  Future<InferenceWorker> _ensureWorker() async =>
-      _worker ??= await InferenceWorker.spawn();
+  Future<WorkerClient> _ensureClient() async => _client ??=
+      (await InferenceWorker.shared()).client('Upscaling', onEvicted: _evicted);
+
+  /// Another use case loaded its model, which freed ours.
+  void _evicted(WorkerClient by) {
+    loadInfo = null;
+    loadedOptions = null;
+    if (!isBusy) status = 'Model unloaded to free memory for ${by.label}';
+    _notify();
+  }
 
   /// Loads the model with the current options if not loaded already.
-  /// Returns the load time when a (re)load happened.
+  /// Returns the load time when a (re)load happened. Call inside [_guard].
   Future<double?> _ensureLoaded() async {
     if (!modelReady) throw StateError('Download the model first (Models page)');
-    if (!needsReload && loadInfo != null) return null;
-    final w = await _ensureWorker();
+    final c = _client!;
+    if (!needsReload && loadInfo != null && c.isResident) return null;
     final requested = options;
     status = 'Loading model (${requested.summary})…';
     _notify();
     try {
-      loadInfo = await w.run(
+      loadInfo = await c.load(
         LoadModelTask(models.pathOf(spec), spec, requested),
       );
       loadedOptions = requested;
@@ -135,8 +143,8 @@ class UpscaleController extends ChangeNotifier {
   });
 
   Future<void> unloadModel() async {
-    if (isBusy || _worker == null) return;
-    await _worker!.run(const UnloadModelTask());
+    if (isBusy || _client == null) return;
+    await _client!.unload();
     loadInfo = null;
     loadedOptions = null;
     status = 'Model unloaded';
@@ -144,7 +152,7 @@ class UpscaleController extends ChangeNotifier {
   }
 
   void cancel() {
-    _worker?.cancel();
+    _client?.cancel();
     status = 'Cancelling…';
     _notify();
   }
@@ -170,7 +178,7 @@ class UpscaleController extends ChangeNotifier {
       status = 'Upscaling ${p.basename(path)}…';
       progress = 0;
       _notify();
-      final r = await _worker!.run(
+      final r = await _client!.run(
         UpscaleImageTask(path, overlap),
         onProgress: (m) {
           if (m is TileProgress) {
@@ -214,7 +222,7 @@ class UpscaleController extends ChangeNotifier {
   Future<void> saveImage(String path) => _guard(UpscaleBusy.saving, () async {
     status = 'Encoding ${p.extension(path).toUpperCase()}…';
     _notify();
-    final ms = await _worker!.run(SaveLastImageTask(path));
+    final ms = await _client!.run(SaveLastImageTask(path));
     status = 'Saved ${p.basename(path)} (${formatMs(ms)})';
   });
 
@@ -283,7 +291,7 @@ class UpscaleController extends ChangeNotifier {
       );
       final totalFrames = videoFramesToProcess;
       progress = 0;
-      final r = await _worker!.run(
+      final r = await _client!.run(
         UpscaleVideoTask(job),
         onProgress: (m) async {
           if (m is! VideoProgress) return;
@@ -339,6 +347,8 @@ class UpscaleController extends ChangeNotifier {
 
   // ---- helpers ---------------------------------------------------------------
 
+  /// Runs [body] as one job on the shared worker: it waits while another
+  /// use case's job runs, so its model is never unloaded mid-task.
   Future<void> _guard(UpscaleBusy kind, Future<void> Function() body) async {
     if (isBusy) return;
     busy = kind;
@@ -346,7 +356,14 @@ class UpscaleController extends ChangeNotifier {
     progress = null;
     _notify();
     try {
-      await body();
+      final c = await _ensureClient();
+      await c.exclusive(
+        body,
+        onWait: (holder) {
+          status = 'Waiting for ${holder.label} to finish…';
+          _notify();
+        },
+      );
     } on WorkerCancelled {
       status = 'Cancelled';
     } catch (e) {
@@ -407,7 +424,7 @@ class UpscaleController extends ChangeNotifier {
     _disposed = true;
     _replace();
     _replaceVideo(null, null);
-    _worker?.dispose();
+    _client?.close();
     super.dispose();
   }
 }

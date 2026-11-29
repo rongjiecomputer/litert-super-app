@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../../core/inference/inference_options.dart';
 import '../../core/inference/inference_worker.dart';
+import '../../core/litert/compiled_graph.dart';
 import '../../core/metrics/run_metrics.dart';
 import 'dsp/audio.dart';
 import 'engines/kokoro_engine.dart';
@@ -107,11 +108,16 @@ class CloneVoiceTask extends WorkerTask<Float32List> {
 
   @override
   Future<Float32List> run(WorkerContext ctx) async {
-    final enc = SpeakerEncoder.load(encoderPath, options);
     try {
-      return enc.embed(PcmAudio(audio, sampleRate));
+      final enc = SpeakerEncoder.load(encoderPath, options);
+      try {
+        return enc.embed(PcmAudio(audio, sampleRate));
+      } finally {
+        enc.close();
+      }
     } finally {
-      enc.close();
+      // Frees the LiteRT environment unless a model is resident.
+      CompiledGraph.releaseEnvironment();
     }
   }
 }

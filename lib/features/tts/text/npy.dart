@@ -40,6 +40,44 @@ class NpyArray {
   }
 }
 
+/// A `<f2` `.npy` array kept as half floats (half the memory of
+/// [NpyArray]'s float32 copy); values are converted when read.
+class NpyHalfArray {
+  NpyHalfArray(this.shape, this.data);
+
+  final List<int> shape;
+  final Uint16List data;
+
+  static NpyHalfArray readFile(String path) {
+    final bytes = File(path).readAsBytesSync();
+    final h = NpyHeader.parse(bytes);
+    if (h.dtype != '<f2') {
+      throw FormatException('Expected a float16 array, got ${h.dtype}');
+    }
+    final count = h.shape.fold(1, (a, b) => a * b);
+    final offset = bytes.offsetInBytes + h.dataOffset;
+    if (offset.isEven && Endian.host == Endian.little) {
+      return NpyHalfArray(h.shape, bytes.buffer.asUint16List(offset, count));
+    }
+    final body = ByteData.sublistView(bytes, h.dataOffset);
+    final data = Uint16List(count);
+    for (var i = 0; i < count; i++) {
+      data[i] = body.getUint16(i * 2, Endian.little);
+    }
+    return NpyHalfArray(h.shape, data);
+  }
+
+  /// [length] values starting at flat index [start], as float32.
+  Float32List floats(int start, int length) {
+    final out = Float32List(length);
+    final t = _f16Table;
+    for (var i = 0; i < length; i++) {
+      out[i] = t[data[start + i]];
+    }
+    return out;
+  }
+}
+
 /// Parsed `.npy` header.
 class NpyHeader {
   NpyHeader(this.dtype, this.shape, this.dataOffset);

@@ -122,7 +122,7 @@ class Qwen3TtsEngine extends TtsEngine {
 
   final QwenTokenizer _tok;
   final NpyArray _codecEmb; // [3072, 1024]
-  final NpyArray _mtpEmb; // [15, 2048, 1024]
+  final NpyHalfArray _mtpEmb; // [15, 2048, 1024]
   final NpyRowReader _textEmb; // [151936, 2048] fp16, read per row
   final Map<String, NpyArray> _proj; // w1 [2048,2048] b1 w2 [1024,2048] b2
   final Float32List _demoSpeaker;
@@ -181,7 +181,7 @@ class Qwen3TtsEngine extends TtsEngine {
       return Qwen3TtsEngine._(
         QwenTokenizer.fromFile(f(tokenizerFile)),
         NpyArray.readFile(f(codecEmbFile)),
-        NpyArray.readFile(f(mtpEmbFile)),
+        NpyHalfArray.readFile(f(mtpEmbFile)),
         NpyRowReader.open(f(textEmbFile)),
         NpyArray.readNpz(f(projFile)),
         NpyArray.readFile(f(demoSpeakerFile)).data,
@@ -279,10 +279,8 @@ class Qwen3TtsEngine extends TtsEngine {
   }
 
   /// Embedding of [code] in residual codebook table [k].
-  Float32List _mtpRow(int k, int code) {
-    final start = (k * _mtpEmb.shape[1] + code) * hidden;
-    return Float32List.sublistView(_mtpEmb.data, start, start + hidden);
-  }
+  Float32List _mtpRow(int k, int code) =>
+      _mtpEmb.floats((k * _mtpEmb.shape[1] + code) * hidden, hidden);
 
   Float32List _add(Float32List a, Float32List b) {
     final out = Float32List(hidden);

@@ -164,7 +164,7 @@ class TtsController extends ChangeNotifier {
   TtsRun? lastRun;
   final List<TtsRun> history = [];
 
-  InferenceWorker? _worker;
+  WorkerClient? _client;
   final _rss = RssSampler();
   bool _disposed = false;
 
@@ -223,18 +223,28 @@ class TtsController extends ChangeNotifier {
 
   // ---- engine lifecycle ------------------------------------------------------
 
-  Future<InferenceWorker> _ensureWorker() async =>
-      _worker ??= await InferenceWorker.spawn();
+  Future<WorkerClient> _ensureClient() async => _client ??=
+      (await InferenceWorker.shared()).client('Text to speech', onEvicted: _evicted);
 
+  /// Another use case loaded its model, which freed ours.
+  void _evicted(WorkerClient by) {
+    loadInfo = null;
+    loadedEngine = null;
+    loadedOptions = null;
+    if (!isBusy) status = 'Model unloaded to free memory for ${by.label}';
+    _notify();
+  }
+
+  /// Call inside [_guard].
   Future<double?> _ensureLoaded() async {
     if (!modelReady) throw StateError('Download ${spec.name} first');
-    if (!needsReload && loadInfo != null) return null;
-    final w = await _ensureWorker();
+    final c = _client!;
+    if (!needsReload && loadInfo != null && c.isResident) return null;
     final kind = engine, requested = options;
     status = 'Loading ${kind.label} (${requested.summary}) and warming up…';
     _notify();
     try {
-      final r = await w.run(
+      final r = await c.load(
         LoadTtsEngineTask(kind, models.paths.modelDir(specFor(kind).id), requested),
       );
       loadInfo = r.info;
@@ -259,8 +269,8 @@ class TtsController extends ChangeNotifier {
   });
 
   Future<void> unloadModel() async {
-    if (isBusy || _worker == null) return;
-    await _worker!.run(const UnloadModelTask());
+    if (isBusy || _client == null) return;
+    await _client!.unload();
     loadInfo = null;
     loadedEngine = null;
     loadedOptions = null;
@@ -269,7 +279,7 @@ class TtsController extends ChangeNotifier {
   }
 
   void cancel() {
-    _worker?.cancel();
+    _client?.cancel();
     status = 'Stopping…';
     _notify();
   }
@@ -304,7 +314,7 @@ class TtsController extends ChangeNotifier {
       TtsStats? stats;
       final sw = Stopwatch()..start();
       try {
-        stats = await _worker!.run(
+        stats = await _client!.run(
           SynthesizeTask(req),
           onProgress: (m) {
             if (m is TtsAudioChunk) {
@@ -442,11 +452,10 @@ class TtsController extends ChangeNotifier {
       if (!hasSpeakerEncoder) {
         throw StateError('speaker_encoder.tflite is missing (see the export tool)');
       }
-      final w = await _ensureWorker();
       status = 'Extracting speaker embedding…';
       _notify();
       final sw = Stopwatch()..start();
-      final xv = await w.run(
+      final xv = await _client!.run(
         CloneVoiceTask(
           models.fileOf(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.speakerEncoderFile),
           options,
@@ -501,13 +510,22 @@ class TtsController extends ChangeNotifier {
     if (history.length > 50) history.removeLast();
   }
 
+  /// Runs [body] as one job on the shared worker: it waits while another
+  /// use case's job runs, so its model is never unloaded mid-task.
   Future<void> _guard(TtsBusy kind, Future<void> Function() body) async {
     if (isBusy) return;
     busy = kind;
     error = null;
     _notify();
     try {
-      await body();
+      final c = await _ensureClient();
+      await c.exclusive(
+        body,
+        onWait: (holder) {
+          status = 'Waiting for ${holder.label} to finish…';
+          _notify();
+        },
+      );
     } on WorkerCancelled {
       status = 'Stopped';
     } catch (e) {
@@ -529,7 +547,7 @@ class TtsController extends ChangeNotifier {
     _disposed = true;
     player.dispose();
     recorder.dispose();
-    _worker?.dispose();
+    _client?.close();
     super.dispose();
   }
 }

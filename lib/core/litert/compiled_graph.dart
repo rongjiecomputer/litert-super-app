@@ -105,7 +105,9 @@ class CompiledGraph {
     this._signatures,
     this.config,
     this.note,
-  );
+  ) {
+    _live++;
+  }
 
   final LiteRtApi _api;
   final Handle _env;
@@ -123,6 +125,19 @@ class CompiledGraph {
 
   /// Environment shared by every graph in this isolate.
   static Handle? _sharedEnv;
+
+  /// Graphs not yet closed in this isolate.
+  static var _live = 0;
+
+  /// Destroys this isolate's LiteRT environment once no graph is open,
+  /// freeing what it holds beyond any one model (the GPU device, its buffer
+  /// pools and compiled kernels). The next [open] creates a fresh one.
+  static void releaseEnvironment() {
+    final env = _sharedEnv;
+    if (env == null || _live > 0) return;
+    _sharedEnv = null;
+    LiteRtApi.instance.destroyEnvironment(env);
+  }
 
   static Handle _environment(LiteRtApi api) {
     final existing = _sharedEnv;
@@ -413,6 +428,7 @@ class CompiledGraph {
   void close() {
     if (_closed) return;
     _closed = true;
+    _live--;
     for (final s in _open.values) {
       s._dispose();
     }
@@ -449,13 +465,31 @@ class TensorSpec {
 /// that cannot use host memory directly the signature copies in/out around
 /// each [GraphSignature.invoke].
 class GraphTensor {
-  GraphTensor._(this.spec, this._raw, this.data);
+  GraphTensor._(this.spec);
 
   final TensorSpec spec;
-  final Pointer<Uint8> _raw;
+  Pointer<Uint8>? _raw, _data;
 
   /// Aligned, zero-initialised host memory of [numBytes].
-  final Pointer<Uint8> data;
+  ///
+  /// For staged tensors this host copy is allocated on first use, so
+  /// device-resident state that the host never reads or writes (a KV cache
+  /// handed between signatures) costs no host memory.
+  Pointer<Uint8> get data => _data ?? _allocHost(spec.bytes, 64);
+
+  Pointer<Uint8> _allocHost(int bytes, int align) {
+    final raw = calloc<Uint8>(bytes + align);
+    _raw = raw;
+    return _data = Pointer<Uint8>.fromAddress(
+      (raw.address + align - 1) & ~(align - 1),
+    );
+  }
+
+  void _freeHost() {
+    final raw = _raw;
+    if (raw != null) calloc.free(raw);
+    _raw = _data = null;
+  }
 
   Handle? _buffer; // LiteRtTensorBuffer
   var _managed = false; // true: staged via lock/unlock
@@ -625,23 +659,13 @@ class GraphSignature {
         if (typeP.value == kBufferHostMemory) hostOk = true;
       }
 
-      final bytes = spec.bytes;
-      final alloc = (reqBytes > bytes ? reqBytes : bytes) + align;
-      final raw = calloc<Uint8>(alloc);
-      final aligned = Pointer<Uint8>.fromAddress(
-        (raw.address + align - 1) & ~(align - 1),
-      );
-      final tensor = GraphTensor._(spec, raw, aligned);
+      final tensor = GraphTensor._(spec);
       try {
         if (hostOk) {
+          final bytes = reqBytes > spec.bytes ? reqBytes : spec.bytes;
+          final aligned = tensor._allocHost(bytes, align);
           api.check(
-            api.createHostTensorBuffer(
-              type,
-              aligned,
-              alloc - (aligned.address - raw.address),
-              nullptr,
-              buf,
-            ),
+            api.createHostTensorBuffer(type, aligned, bytes, nullptr, buf),
             'CreateTensorBufferFromHostMemory(${spec.name})',
           );
         } else {
@@ -652,7 +676,7 @@ class GraphSignature {
           tensor._managed = true;
         }
       } catch (_) {
-        calloc.free(raw);
+        tensor._freeHost();
         rethrow;
       }
       tensor._buffer = buf.value;
@@ -763,11 +787,15 @@ class GraphSignature {
     try {
       final n = t.spec.bytes;
       final device = _lockPtr.value.cast<Uint8>().asTypedList(n);
-      final host = t.data.asTypedList(n);
-      if (toDevice) {
-        device.setAll(0, host);
+      final mirror = t._data;
+      if (toDevice && mirror == null) {
+        // Never written on the host, so it is all zeros: no need to
+        // allocate the host copy just to upload it.
+        device.fillRange(0, n, 0);
+      } else if (toDevice) {
+        device.setAll(0, mirror!.asTypedList(n));
       } else {
-        host.setAll(0, device);
+        t.data.asTypedList(n).setAll(0, device);
       }
     } finally {
       api.unlockTensorBuffer(t._buffer!);
@@ -781,7 +809,7 @@ class GraphSignature {
     for (final t in [..._inputs, ..._outputs]) {
       final b = t._buffer;
       if (b != null) api.destroyTensorBuffer(b);
-      calloc.free(t._raw);
+      t._freeHost();
     }
     _inputs.clear();
     _outputs.clear();
