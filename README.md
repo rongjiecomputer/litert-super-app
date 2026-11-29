@@ -104,11 +104,7 @@ its KV cache (224 MB) was copied through the host every step. The INT8 talker
 takes about 3 minutes to compile on the GPU the first time (nothing is cached
 yet), and 1.3 s to prefill a short prompt.
 
-The Kokoro vocoder fails to compile on WebGPU with `Unable to parse bc coord for BATCH axis`, caused by the `FULLY_CONNECTED` over `[1, 230400, 9]` in the harmonic source (`m_source.l_linear`). It does the same on LiteRT 2.4.0 and on the 20261101 and 20261126 nightlies, with either `.litertlm` variant and with the GPU option knobs we tried. The engine requests the GPU for the vocoder and falls back to the CPU when compiling fails, so adapters or runtimes that handle it get the GPU. Other GPUs will differ. The WebGPU runtime reports shader validation errors
-only in its log and then returns garbage rather than failing, so check
-accelerator output (the PSNR test in `integration_test/`) when trying a new
-adapter. GPU FP16 needs the adapter's `shader-f16` feature; the app detects
-its absence and recompiles in FP32.
+The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-edge/LiteRT/pull/12497) to compile.
 
 | Engine | Download | What runs on the host (Dart) |
 |---|---|---|
