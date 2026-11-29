@@ -97,26 +97,51 @@ abstract final class ModelCatalog {
 
   static const _qwenHf =
       'https://huggingface.co/litert-community/Qwen3-TTS-12Hz-0.6B-Base/resolve/main/legacy';
+  static const _qwenBundleUrl =
+      'https://huggingface.co/litert-community/Qwen3-TTS-12Hz-0.6B-Base/resolve/main/qwen3_tts_int8_v2.litertlm';
 
-  /// Qwen3-TTS 0.6B Base as raw LiteRT graphs + host tables, driven by a
-  /// Dart port of the reference host loop. `speaker_encoder.tflite` (voice
-  /// cloning) is optional: it is produced by
+  /// Qwen3-TTS 0.6B Base: the INT8 talker, MTP drafter and FP32 codec decoder
+  /// are sections of the `.litertlm` bundle (fetched with range requests, the
+  /// bundle is never stored), the host tables and tokenizer come from the
+  /// repo's `legacy/` folder (half the size of the bundle's embedding
+  /// graphs), driven by a Dart port of the reference host loop.
+  /// `speaker_encoder.tflite` (voice cloning) is optional: it is produced by
   /// tools/tts/export_qwen3_speaker_encoder.py and imported in the app.
   static final qwen3Tts06b = ModelSpec(
     id: 'qwen3-tts-0.6b',
     name: 'Qwen3-TTS 12Hz 0.6B Base (TTS)',
     description:
-        'Multilingual TTS (10 languages), 24 kHz. INT4 talker + FP32 MTP + '
-        'FP32 codec decoder, host-side tokenizer, sampling and embeddings. '
-        'Voice cloning via speaker x-vectors.',
+        'Multilingual TTS (10 languages), 24 kHz. INT8 talker (runs on the '
+        'GPU) and MTP, FP32 codec decoder, host-side tokenizer, sampling and '
+        'embeddings. Voice cloning via speaker x-vectors.',
     hfRepo: 'litert-community/Qwen3-TTS-12Hz-0.6B-Base',
-    fileName: 'talker_int4.tflite',
-    hfPath: 'legacy/talker_int4.tflite',
-    approxBytes: 1887781060,
+    fileName: 'talker.tflite',
+    approxBytes: 462299408 + 111390816 + 459643920 + 734435276,
     license: 'Apache-2.0',
+    bundle: ModelBundle(_qwenBundleUrl, 2444070912, [
+      const BundleEntry(
+        'talker.tflite',
+        462299408,
+        dataType: LitertLmType.tfliteModel,
+        key: 'model_type',
+        value: 'tf_lite_talker',
+      ),
+      const BundleEntry(
+        'mtp.tflite',
+        111390816,
+        dataType: LitertLmType.tfliteModel,
+        key: 'model_type',
+        value: 'tf_lite_mtp_drafter',
+      ),
+      const BundleEntry(
+        'codec.tflite',
+        459643920,
+        dataType: LitertLmType.tfliteModel,
+        key: 'model_type',
+        value: 'tf_lite_codec_decoder',
+      ),
+    ], ranged: true),
     extraFiles: const [
-      ModelFile('mtp_fp32.tflite', '$_qwenHf/mtp_fp32.tflite', 440526692),
-      ModelFile('codec_decoder_fp32.tflite', '$_qwenHf/codec_decoder_fp32.tflite', 456820324),
       ModelFile('tokenizer.json', '$_qwenHf/tokenizer.json', 11424262),
       ModelFile('tables/codec_embedding_fp32.npy', '$_qwenHf/tables/codec_embedding_fp32.npy', 12583040),
       ModelFile('tables/mtp_embeddings_fp16.npy', '$_qwenHf/tables/mtp_embeddings_fp16.npy', 62914688),

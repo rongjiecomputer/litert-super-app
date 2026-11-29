@@ -75,7 +75,11 @@ class ModelManager extends ChangeNotifier {
     for (final f in spec.requiredFiles) {
       if (hasFile(spec, f.relPath)) continue;
       if (spec.bundleEntry(f.relPath) != null) {
-        bundleMissing = true;
+        if (spec.bundle!.ranged) {
+          bytes += f.approxBytes;
+        } else {
+          bundleMissing = true;
+        }
       } else {
         bytes += f.approxBytes;
       }
@@ -150,7 +154,7 @@ class ModelManager extends ChangeNotifier {
         for (final e in bundle.entries)
           if (!hasFile(spec, e.relPath)) e,
     ];
-    if (bundle != null && entries.isNotEmpty) {
+    if (bundle != null && entries.isNotEmpty && !bundle.ranged) {
       jobs.add(
         _Fetch(bundle.uri, 'bundle.litertlm', bundle.approxBytes, (part) async {
           final jobsToRun = [
@@ -162,7 +166,9 @@ class ModelManager extends ChangeNotifier {
         }),
       );
     }
-    var total = jobs.fold<int>(0, (a, j) => a + j.approxBytes);
+    final rangedBundle = bundle != null && bundle.ranged && entries.isNotEmpty;
+    var total = jobs.fold<int>(0, (a, j) => a + j.approxBytes) +
+        (rangedBundle ? entries.fold<int>(0, (a, e) => a + e.approxBytes) : 0);
     var done = 0;
     _set(
       spec,
@@ -171,13 +177,43 @@ class ModelManager extends ChangeNotifier {
     String? partPath;
     IOSink? sink;
     try {
+      if (rangedBundle) {
+        final sections = await _remoteSections(dl.client, bundle.uri);
+        for (final e in entries) {
+          final s = sections.firstWhere(
+            (s) => s.dataType == e.dataType && s.metadata[e.key] == e.value,
+            orElse: () => throw FormatException(
+              'No section with ${e.key}=${e.value} in the bundle',
+              bundle.url,
+            ),
+          );
+          jobs.add(
+            _Fetch(
+              bundle.uri,
+              e.relPath.replaceAll('/', '_'),
+              s.length,
+              (part) async {
+                final target = File(fileOf(spec, e.relPath));
+                target.parent.createSync(recursive: true);
+                if (target.existsSync()) target.deleteSync();
+                part.renameSync(target.path);
+              },
+              range: (s.begin, s.end),
+            ),
+          );
+        }
+      }
       for (final job in jobs) {
         partPath = p.join(
           paths.downloading,
           '${spec.id}--${job.partName}.part',
         );
-        final res = await dl.client.send(http.Request('GET', job.uri));
-        if (res.statusCode != 200) {
+        final req = http.Request('GET', job.uri);
+        if (job.range case (final begin, final end)?) {
+          req.headers['Range'] = 'bytes=$begin-${end - 1}';
+        }
+        final res = await dl.client.send(req);
+        if (res.statusCode != (job.range == null ? 200 : 206)) {
           throw HttpException('HTTP ${res.statusCode}', uri: job.uri);
         }
         // Correct the estimate once the real size is known.
@@ -271,6 +307,23 @@ class ModelManager extends ChangeNotifier {
   }
 }
 
+/// Reads a remote `.litertlm`'s section table with two range requests (the
+/// fixed prefix, then the header).
+Future<List<LitertLmSection>> _remoteSections(http.Client client, Uri uri) async {
+  Future<Uint8List> range(int begin, int end) async {
+    final req = http.Request('GET', uri)
+      ..headers['Range'] = 'bytes=$begin-${end - 1}';
+    final res = await client.send(req);
+    if (res.statusCode != 206) {
+      throw HttpException('Range request got HTTP ${res.statusCode}', uri: uri);
+    }
+    return res.stream.toBytes();
+  }
+
+  final end = LitertLmFile.headerEnd(await range(0, LitertLmFile.prefixBytes));
+  return LitertLmFile.parseSections(await range(LitertLmFile.prefixBytes, end));
+}
+
 /// Unpacks a bundle off the UI isolate. A top-level function so the isolate
 /// closure captures only its (sendable) arguments, not the download state.
 Future<void> _unpackInIsolate(
@@ -281,7 +334,10 @@ Future<void> _unpackInIsolate(
 /// One HTTP download: stored in `downloading/<model>--<partName>.part`, then
 /// handed to [finish] to move or unpack.
 class _Fetch {
-  _Fetch(this.uri, this.partName, this.approxBytes, this.finish);
+  _Fetch(this.uri, this.partName, this.approxBytes, this.finish, {this.range});
+
+  /// Byte range `[begin, end)` to fetch; the whole resource when null.
+  final (int, int)? range;
 
   final Uri uri;
   final String partName;

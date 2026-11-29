@@ -40,11 +40,16 @@ class BundleEntry {
 /// A `.litertlm` bundle that is downloaded once and split into plain files
 /// (what `litert-lm unpack` does). The bundle itself is not kept.
 class ModelBundle {
-  const ModelBundle(this.url, this.approxBytes, this.entries);
+  const ModelBundle(this.url, this.approxBytes, this.entries, {this.ranged = false});
 
   final String url;
 
-  /// Size of the whole bundle download.
+  /// Fetch only the [entries]' sections with HTTP range requests instead of
+  /// downloading the whole bundle. For bundles that hold large sections the
+  /// app doesn't use (Qwen3-TTS's 1.2 GB text-embedding graph).
+  final bool ranged;
+
+  /// Size of the whole bundle (the download, unless [ranged]).
   final int approxBytes;
   final List<BundleEntry> entries;
 

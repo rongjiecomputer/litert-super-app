@@ -67,9 +67,14 @@ Both models ship as `.litertlm` bundles meant for LiteRT-LM's experimental
 C++ "omni" runtime, which has no Windows build and no Dart bindings. The two
 engines get around that differently:
 
-- **Qwen3-TTS** uses the raw `.tflite` graphs from the repo's `legacy/` folder,
-  driven through `CompiledModel` by signature key, with int32 / int64 inputs
-  and per-graph signatures (`prefill` / `decode`).
+- **Qwen3-TTS** uses the INT8 graphs inside `qwen3_tts_int8_v2.litertlm`
+  (talker, MTP drafter, codec decoder), driven through `CompiledModel` by
+  signature key. Only those three sections are fetched, with HTTP range
+  requests (the bundle's own embedding graphs are twice the size of the
+  `legacy/` `.npy` tables, which the host code reads instead, along with the
+  tokenizer and demo voice). The MTP has a `mtp_step` signature plus one
+  `head_<i>` signature per codebook, and the codec `decode_16/32/64` window
+  signatures.
 - **Kokoro** uses the quantized graphs inside its `.litertlm`. The sections of
   that container are plain `.tflite` files, so the app downloads
   `kokoro_int8_fp16.litertlm`, unpacks it itself
@@ -89,9 +94,15 @@ Direct3D 12):
 |---|---|---|---|
 | Real-ESRGAN tile (upscaling) | 589 ms | 44 ms | GPU |
 | Qwen3 codec decoder | ~5 s | ~0.6 s | GPU |
-| Qwen3 talker decode / MTP | 85 / 32 ms | 215 / 35 ms | CPU |
+| Qwen3 talker decode | 85 ms (INT4 legacy graph) | 46 ms (INT8 bundle graph, KV cache kept on the GPU)* | GPU |
+| Qwen3 MTP | 32 ms (FP32 legacy graph) | not tried: 16 dependent steps per frame | CPU |
 | Kokoro acoustic (INT8) | 0.26–0.33 s | not possible: the custom LSTM op only has a CPU kernel | CPU |
 | Kokoro vocoder (INT8, 9.6 s of audio) | 7.5–9 s | fails to compile on WebGPU (see below) | CPU, GPU tried first |
+
+\*Measured in a debug build; the old INT4 graph took 215 ms on the GPU when
+its KV cache (224 MB) was copied through the host every step. The INT8 talker
+takes about 3 minutes to compile on the GPU the first time (nothing is cached
+yet), and 1.3 s to prefill a short prompt.
 
 The Kokoro vocoder fails to compile on WebGPU with `Unable to parse bc coord for BATCH axis`, caused by the `FULLY_CONNECTED` over `[1, 230400, 9]` in the harmonic source (`m_source.l_linear`). It does the same on LiteRT 2.4.0 and on the 20261101 and 20261126 nightlies, with either `.litertlm` variant and with the GPU option knobs we tried. The engine requests the GPU for the vocoder and falls back to the CPU when compiling fails, so adapters or runtimes that handle it get the GPU. Other GPUs will differ. The WebGPU runtime reports shader validation errors
 only in its log and then returns garbage rather than failing, so check
@@ -102,7 +113,7 @@ its absence and recompiles in FP32.
 | Engine | Download | What runs on the host (Dart) |
 |---|---|---|
 | Kokoro-82M | ~351 MB: `.litertlm` bundle (295 MB, unpacked: INT8 acoustic + vocoder, 28 voices), neural G2P, CMUdict | Text normalisation, CMUdict and neural G2P to misaki IPA, iSTFT, speaking rate (WSOLA time stretch) |
-| Qwen3-TTS 0.6B | ~1.9 GB: INT4 talker, FP32 MTP, FP32 codec decoder, embedding tables, tokenizer | Qwen2 BPE tokenizer, text-embedding lookup and projection MLP, KV-cache handling, top-k/temperature sampling, codec windowing |
+| Qwen3-TTS 0.6B | ~1.8 GB: INT8 talker and MTP and FP32 codec decoder (range-fetched from the `.litertlm`), embedding tables, tokenizer | Qwen2 BPE tokenizer, text-embedding lookup and projection MLP, KV-cache handling, top-k/temperature sampling, codec windowing |
 
 - **Kokoro** is English-only on this path (US and GB voices); the
   multilingual front end is part of the omni runtime. The vocoder graph has a

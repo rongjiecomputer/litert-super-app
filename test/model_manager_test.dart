@@ -88,4 +88,60 @@ void main() {
     expect(Directory(manager.paths.downloading).listSync(), isEmpty);
     expect(Directory(manager.paths.modelDir('fixture')).listSync(recursive: true).whereType<File>().map((f) => p.basename(f.path)).toSet(), {'alpha.bin', 'beta.bin'});
   });
+
+  test('a ranged bundle downloads only the selected sections', () async {
+    final bytes = File('test/fixtures/tiny.litertlm').readAsBytesSync();
+    final ranges = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) {
+      final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(req.headers.value('range') ?? '');
+      if (m == null) {
+        req.response.statusCode = 200;
+        req.response.close();
+        return;
+      }
+      ranges.add(m.group(0)!);
+      final begin = int.parse(m.group(1)!), end = int.parse(m.group(2)!) + 1;
+      req.response
+        ..statusCode = 206
+        ..contentLength = end - begin
+        ..add(bytes.sublist(begin, end));
+      req.response.close();
+    });
+    final spec = ModelSpec(
+      id: 'ranged',
+      name: 'Ranged',
+      description: '',
+      hfRepo: 'none/none',
+      fileName: 'beta.bin',
+      approxBytes: 5120,
+      bundle: ModelBundle('http://localhost:${server.port}/tiny.litertlm', bytes.length, const [
+        BundleEntry('beta.bin', 5120,
+            dataType: LitertLmType.genericBinaryData, key: 'name', value: 'beta'),
+      ], ranged: true),
+    );
+    expect(manager.missingBytes(spec), 5120);
+
+    await manager.download(spec);
+
+    expect(manager.stateOf(spec).status, isNot(ModelStatus.error), reason: manager.stateOf(spec).error);
+    final beta = LitertLmFile.open('test/fixtures/tiny.litertlm')
+        .find(LitertLmType.genericBinaryData, 'name', 'beta')!;
+    expect(File(manager.fileOf(spec, 'beta.bin')).readAsBytesSync(), bytes.sublist(beta.begin, beta.end));
+    // Prefix, header, then the one section: alpha is never requested.
+    expect(ranges, hasLength(3));
+    expect(ranges.last, 'bytes=${beta.begin}-${beta.end - 1}');
+    expect(Directory(manager.paths.downloading).listSync(), isEmpty);
+  });
+
+  test('the Qwen3 spec takes its graphs from ranged bundle sections', () {
+    final q = ModelCatalog.qwen3Tts06b;
+    expect(q.bundle!.ranged, isTrue);
+    expect(q.files.map((f) => f.relPath).take(3), ['talker.tflite', 'mtp.tflite', 'codec.tflite']);
+    final entries = q.bundle!.entries.fold<int>(0, (a, e) => a + e.approxBytes);
+    final extras = q.extraFiles.where((f) => !f.optional).fold<int>(0, (a, f) => a + f.approxBytes);
+    expect(q.approxBytes, entries + extras);
+    expect(manager.missingBytes(q), entries + extras);
+  });
 }

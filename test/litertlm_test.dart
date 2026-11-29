@@ -63,4 +63,14 @@ void main() {
       ..writeAsBytesSync(Uint8List(64)..setAll(0, 'NOTLITERT'.codeUnits));
     expect(() => LitertLmFile.open(bad.path), throwsFormatException);
   });
+
+  test('prefix and header parse from separate byte ranges (remote reads)', () {
+    final bytes = File(fixture).readAsBytesSync();
+    final end = LitertLmFile.headerEnd(Uint8List.sublistView(bytes, 0, LitertLmFile.prefixBytes));
+    final sections = LitertLmFile.parseSections(Uint8List.sublistView(bytes, LitertLmFile.prefixBytes, end));
+    final local = LitertLmFile.open(fixture).sections;
+    expect([for (final s in sections) (s.begin, s.end, s.dataType)],
+        [for (final s in local) (s.begin, s.end, s.dataType)]);
+    expect(() => LitertLmFile.headerEnd(Uint8List(32)), throwsFormatException);
+  });
 }

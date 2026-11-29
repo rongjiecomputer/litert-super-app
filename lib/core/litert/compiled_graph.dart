@@ -459,6 +459,8 @@ class GraphTensor {
 
   Handle? _buffer; // LiteRtTensorBuffer
   var _managed = false; // true: staged via lock/unlock
+  var _state = false; // device-resident state, see GraphSignature.pipeTo
+  var _uploaded = false; // host view already copied to the device once
 
   List<int> get shape => spec.shape;
   GraphDType get dtype => spec.dtype;
@@ -665,12 +667,60 @@ class GraphSignature {
     }
   }
 
+  /// Outputs whose result is handed to an input of [GraphSignature] `to`
+  /// (possibly this one) after every [invoke]: (output index, to, input index).
+  final _links = <(int, GraphSignature, int)>[];
+
+  /// Declares output→input pairs that carry state from one [invoke] to the
+  /// next (a KV cache); see [pipeTo].
+  void bindState(List<(String out, String input)> pairs) =>
+      _link(this, pairs);
+
+  /// After every [invoke], hands the named outputs to the same-named inputs
+  /// of [next] (e.g. the prefill KV cache to the decode graph).
+  ///
+  /// For accelerator-resident tensors the data never visits the host: the
+  /// output and input buffers swap places on the device, and these tensors
+  /// are no longer staged by [invoke] (an input is uploaded from its host
+  /// view once, on the first run, so zero it beforehand if that matters).
+  /// Their host views are stale, and linked outputs can't be read on the
+  /// host. For host-memory tensors (CPU) the output view is copied into the
+  /// input view, so callers have one code path.
+  void pipeTo(GraphSignature next, List<String> names) =>
+      _link(next, [for (final n in names) (n, n)]);
+
+  /// Marks inputs whose data the device keeps unchanged between runs (not
+  /// staged after the first [invoke]), e.g. an all-zero KV cache input.
+  void keepOnDevice(List<String> names) {
+    for (final n in names) {
+      input(n)._state = true;
+    }
+  }
+
+  void _link(GraphSignature to, List<(String out, String input)> pairs) {
+    for (final (outName, inName) in pairs) {
+      final o = output(outName), i = to.input(inName);
+      if (o.dtype != i.dtype || o.spec.bytes != i.spec.bytes) {
+        throw ArgumentError('$outName and $inName differ in type or size');
+      }
+      if (o._managed != i._managed) {
+        throw StateError('$outName and $inName use different memory kinds');
+      }
+      o._state = true;
+      i._state = true;
+      _links.add((_outputs.indexOf(o), to, to._inputs.indexOf(i)));
+    }
+  }
+
   /// Runs the signature on the inputs currently written to the tensors.
   void invoke() {
     if (_disposed) throw StateError('Signature is disposed');
     final api = _graph._api;
     for (final t in _inputs) {
-      if (t._managed) _copy(api, t, toDevice: true);
+      if (t._managed && (!t._state || !t._uploaded)) {
+        _copy(api, t, toDevice: true);
+        t._uploaded = true;
+      }
     }
     api.check(
       api.runCompiledModel(
@@ -684,7 +734,20 @@ class GraphSignature {
       'RunCompiledModel($key)',
     );
     for (final t in _outputs) {
-      if (t._managed) _copy(api, t, toDevice: false);
+      if (t._managed && !t._state) _copy(api, t, toDevice: false);
+    }
+    for (final (oi, to, ii) in _links) {
+      final o = _outputs[oi], i = to._inputs[ii];
+      if (o._managed) {
+        final b = i._buffer;
+        i._buffer = o._buffer;
+        o._buffer = b;
+        i._uploaded = true;
+        to._inArr![ii] = i._buffer!;
+        _outArr![oi] = o._buffer!;
+      } else {
+        i.data.asTypedList(i.spec.bytes).setAll(0, o.data.asTypedList(o.spec.bytes));
+      }
     }
   }
 

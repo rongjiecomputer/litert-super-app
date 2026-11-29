@@ -108,7 +108,7 @@ void main() {
 
   test('Qwen3-TTS synthesizes (greedy, demo voice)', () async {
     if (!enginesDefine.contains('qwen3') ||
-        !File(p.join(qwenDir(), 'talker_int4.tflite')).existsSync()) {
+        !File(p.join(qwenDir(), 'talker.tflite')).existsSync()) {
       markTestSkipped('Qwen3-TTS not downloaded');
       return;
     }

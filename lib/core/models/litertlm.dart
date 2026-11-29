@@ -47,24 +47,40 @@ class LitertLmFile {
   static const _magic = 'LITERTLM';
   static const _supportedMajor = 1;
 
+  /// Size of the fixed prefix that [headerEnd] reads.
+  static const prefixBytes = 32;
+
+  /// End offset of the FlatBuffer header, from the file's first
+  /// [prefixBytes] bytes. The header itself is bytes `[prefixBytes, end)`
+  /// and goes to [parseSections]; this pair lets a remote file be read with
+  /// two range requests.
+  static int headerEnd(Uint8List prefix) {
+    if (prefix.length < prefixBytes ||
+        String.fromCharCodes(prefix.sublist(0, 8)) != _magic) {
+      throw const FormatException('Not a .litertlm file');
+    }
+    final bd = ByteData.sublistView(prefix);
+    final major = bd.getUint32(8, Endian.little);
+    if (major != _supportedMajor) {
+      throw FormatException('Unsupported .litertlm version $major');
+    }
+    final end = bd.getUint64(24, Endian.little);
+    if (end < prefixBytes) throw const FormatException('Invalid .litertlm header size');
+    return end;
+  }
+
+  /// The sections listed by the header bytes `[prefixBytes, headerEnd)`.
+  static List<LitertLmSection> parseSections(Uint8List header) =>
+      _parseHeader(header);
+
   static LitertLmFile open(String path) {
     final raf = File(path).openSync();
     try {
-      final head = raf.readSync(32);
-      if (head.length < 32 || String.fromCharCodes(head.sublist(0, 8)) != _magic) {
-        throw FormatException('Not a .litertlm file', path);
-      }
-      final bd = ByteData.sublistView(head);
-      final major = bd.getUint32(8, Endian.little);
-      if (major != _supportedMajor) {
-        throw FormatException('Unsupported .litertlm version $major', path);
-      }
-      final headerEnd = bd.getUint64(24, Endian.little);
-      if (headerEnd < 32 || headerEnd > raf.lengthSync()) {
+      final end = headerEnd(raf.readSync(prefixBytes));
+      if (end > raf.lengthSync()) {
         throw FormatException('Invalid .litertlm header size', path);
       }
-      final header = raf.readSync(headerEnd - 32);
-      return LitertLmFile._(path, _parseHeader(header));
+      return LitertLmFile._(path, _parseHeader(raf.readSync(end - prefixBytes)));
     } finally {
       raf.closeSync();
     }

@@ -30,6 +30,7 @@ class Qwen3TtsEngine extends TtsEngine {
     this._talker,
     this._mtp,
     this._codec,
+    this._fallback,
   ) {
     final ids = [ttsBos, ttsEos, ttsPad];
     final rows = _embedText(ids);
@@ -43,16 +44,37 @@ class Qwen3TtsEngine extends TtsEngine {
         if (n.startsWith('kv_cache')) n,
     ];
     _cacheLen = _decode.input('mask').shape.last;
-    _mtpSig = _mtp.sig();
-    _mtpCache = _mtpSig.input('args_2').shape.last;
-    _codecSig = _codec.sig();
-    _codecChunk = _codecSig.input('args_0').shape.last;
+    // The KV cache (224 MB) stays on the accelerator: prefill hands it to
+    // decode, and decode carries it from step to step. The prefill KV inputs
+    // are all-zero and uploaded once.
+    _prefill.keepOnDevice(_kvNames);
+    _prefill.pipeTo(_decode, _kvNames);
+    _decode.bindState([for (final k in _kvNames) (k, k)]);
+    _mtpStep = _mtp.sig('mtp_step');
+    _mtpKv = [
+      for (final n in _mtpStep.inputNames)
+        if (n.startsWith('kv_cache')) n,
+    ];
+    _mtpStep.bindState([for (final k in _mtpKv) (k, k)]);
+    _mtpCache = _mtpStep.input('mask').shape.last;
+    _mtpHeads = [
+      for (var h = 0; h < codeGroups - 1; h++) _mtp.sig('head_$h'),
+    ];
+    // Window signatures of the codec graph, smallest first.
+    _codecSigs = [
+      for (final w in _codecWindows) (w, _codec.sig('decode_$w')),
+    ];
+    _codecChunk = _codecWindows.last;
   }
 
-  // Model files (relative to the model folder).
-  static const talkerFile = 'talker_int4.tflite';
-  static const mtpFile = 'mtp_fp32.tflite';
-  static const codecFile = 'codec_decoder_fp32.tflite';
+  // Model files (relative to the model folder). The three graphs come from
+  // the INT8 `.litertlm` bundle (see ModelCatalog.qwen3Tts06b).
+  static const talkerFile = 'talker.tflite';
+  static const mtpFile = 'mtp.tflite';
+  static const codecFile = 'codec.tflite';
+
+  /// Frame counts of the codec decoder's `decode_<n>` signatures.
+  static const _codecWindows = [16, 32, 64];
   static const tokenizerFile = 'tokenizer.json';
   static const codecEmbFile = 'tables/codec_embedding_fp32.npy';
   static const mtpEmbFile = 'tables/mtp_embeddings_fp16.npy';
@@ -106,27 +128,56 @@ class Qwen3TtsEngine extends TtsEngine {
   final Float32List _demoSpeaker;
   final LiteRtGraph _talker, _mtp, _codec;
 
+  /// Why part of the pipeline runs on the CPU although a GPU was requested.
+  final String? _fallback;
+
   late final Float32List _ttsBos, _ttsEos, _ttsPad;
-  late final Sig _prefill, _decode, _mtpSig, _codecSig;
-  late final List<String> _kvNames;
+  late final Sig _prefill, _decode, _mtpStep;
+  late final List<Sig> _mtpHeads;
+  late final List<(int frames, Sig sig)> _codecSigs;
+  late final List<String> _kvNames, _mtpKv;
   late final int _cacheLen, _mtpCache, _codecChunk;
 
   /// Frames decoded before the first audio chunk is emitted (lower =
   /// earlier playback, at the cost of one extra codec call).
   int firstWindowFrames = 16;
 
+  /// Opens [path] on the requested accelerator; if the GPU runtime can't
+  /// compile it (or isn't selected), on the CPU. The second value is the
+  /// reason for a fallback.
+  static (LiteRtGraph, String?) _openAccelerated(
+    String path,
+    InferenceOptions o,
+    String what,
+  ) {
+    try {
+      return (LiteRtGraph.open(path, o, accelerate: true), null);
+    } on Object catch (e) {
+      if (o.accelerator == AcceleratorKind.cpu) rethrow;
+      final graph = LiteRtGraph.open(
+        path,
+        o.copyWith(accelerator: AcceleratorKind.cpu),
+      );
+      return (graph, 'GPU unavailable for the $what: ${e.toString().split('\n').first}');
+    }
+  }
+
   static Qwen3TtsEngine load(String dir, InferenceOptions o) {
     String f(String rel) => p.joinAll([dir, ...rel.split('/')]);
     final graphs = <LiteRtGraph>[];
     try {
-      final talker = LiteRtGraph.open(f(talkerFile), o);
+      // The INT8 talker is the model's heavy graph and the one meant for the
+      // GPU. Its KV cache stays on the device between decode steps.
+      final (talker, talkerNote) = _openAccelerated(f(talkerFile), o, 'talker');
       graphs.add(talker);
-      // The MTP's matmuls are small; a few threads is the sweet spot.
+      // The MTP runs 16 tiny steps per frame; on a GPU each would be a
+      // synchronous round trip, and its matmuls are small anyway, so a few
+      // CPU threads are the sweet spot.
       final mtp = LiteRtGraph.open(f(mtpFile), o, threads: math.min(4, o.cpuThreads));
       graphs.add(mtp);
-      // The codec decoder is the graph that benefits from the GPU.
-      final codec = LiteRtGraph.open(f(codecFile), o, accelerate: true);
+      final (codec, codecNote) = _openAccelerated(f(codecFile), o, 'codec decoder');
       graphs.add(codec);
+      final notes = [?talkerNote, ?codecNote];
       return Qwen3TtsEngine._(
         QwenTokenizer.fromFile(f(tokenizerFile)),
         NpyArray.readFile(f(codecEmbFile)),
@@ -137,6 +188,7 @@ class Qwen3TtsEngine extends TtsEngine {
         talker,
         mtp,
         codec,
+        notes.isEmpty ? null : notes.join('\n'),
       );
     } catch (_) {
       for (final g in graphs) {
@@ -157,6 +209,9 @@ class Qwen3TtsEngine extends TtsEngine {
       'talker ${_talker.accelerator} · codec ${_codec.accelerator}';
 
   @override
+  String? get fallbackReason => _fallback;
+
+  @override
   void close() {
     _talker.close();
     _mtp.close();
@@ -166,21 +221,26 @@ class Qwen3TtsEngine extends TtsEngine {
 
   @override
   Future<void> warmUp(WorkerContext ctx) async {
-    for (final n in _kvNames) {
-      _decode.inF(n).fillRange(0, _decode.inF(n).length, 0);
-    }
+    _prefill.setInt32('input_pos', List.generate(32, (i) => i));
+    _prefill.invoke();
+    await ctx.checkpoint();
     _decode.inF('embeddings').fillRange(0, hidden, 0);
     _decode.setInt32('input_pos', [0]);
     _decode.inF('mask').fillRange(0, _cacheLen, 0);
     _decode.invoke();
     await ctx.checkpoint();
-    _mtpSig.inF('args_3').fillRange(0, _mtpSig.inF('args_3').length, 0);
-    _mtpSig.inF('args_4').fillRange(0, _mtpSig.inF('args_4').length, 0);
-    _mtpSig.setInt32('args_1', [0]);
-    _mtpSig.invoke();
+    for (final n in _mtpKv) {
+      _mtpStep.inF(n).fillRange(0, _mtpStep.inF(n).length, 0);
+    }
+    _mtpStep.setInt32('input_ids', [0]);
+    _mtpStep.invoke();
+    _mtpHeads.first.invoke();
     await ctx.checkpoint();
-    _codecSig.setInt32('args_0', List.filled(codeGroups * _codecChunk, 0));
-    _codecSig.invoke();
+    for (final (frames, sig) in _codecSigs) {
+      sig.setInt32('codes', List.filled(codeGroups * frames, 0));
+      sig.invoke();
+      await ctx.checkpoint();
+    }
   }
 
   // ---- Text conditioning ---------------------------------------------------
@@ -279,14 +339,7 @@ class Qwen3TtsEngine extends TtsEngine {
       mask.fillRange(i * _cacheLen, i * _cacheLen + visible, 0);
       mask.fillRange(i * _cacheLen + visible, (i + 1) * _cacheLen, negInf);
     }
-    for (final k in _kvNames) {
-      final v = _prefill.inF(k);
-      v.fillRange(0, v.length, 0);
-    }
     _prefill.invoke();
-    for (final k in _kvNames) {
-      _decode.inF(k).setAll(0, _prefill.outF(k));
-    }
     _decode.inF('mask').fillRange(0, _cacheLen, negInf);
   }
 
@@ -299,9 +352,6 @@ class Qwen3TtsEngine extends TtsEngine {
     _decode.setInt32('input_pos', [pos]);
     _decode.inF('mask').fillRange(0, pos + 1, 0);
     _decode.invoke();
-    for (final k in _kvNames) {
-      _decode.inF(k).setAll(0, _decode.outF(k));
-    }
     final out = _decode.outF('logits');
     _logits.setAll(0, Float32List.sublistView(out, 0, codecVocab));
     _hidden.setAll(0, Float32List.sublistView(out, codecVocab, codecVocab + hidden));
@@ -309,12 +359,14 @@ class Qwen3TtsEngine extends TtsEngine {
 
   /// 16-step MTP inner loop for one frame → 15 residual codes.
   List<int> _runMtp(int cb0, math.Random rng, TtsRequest r) {
-    final k = _mtpSig.inF('args_3'), v = _mtpSig.inF('args_4');
-    k.fillRange(0, k.length, 0);
-    v.fillRange(0, v.length, 0);
+    for (final n in _mtpKv) {
+      final kv = _mtpStep.inF(n);
+      kv.fillRange(0, kv.length, 0);
+    }
     final codes = <int>[];
-    final mask = _mtpSig.inF('args_2');
-    final emb = _mtpSig.inF('args_0');
+    final mask = _mtpStep.inF('mask');
+    final emb = _mtpStep.inF('embeddings');
+    final stepHidden = _mtpStep.outF('hidden');
     for (var t = 0; t < codeGroups; t++) {
       if (t == 0) {
         emb.setAll(0, _hidden);
@@ -323,25 +375,23 @@ class Qwen3TtsEngine extends TtsEngine {
       } else {
         emb.setAll(0, _mtpRow(t - 2, codes.last));
       }
-      _mtpSig.setInt32('args_1', [t]);
+      _mtpStep.setInt32('input_ids', [t]);
       for (var i = 0; i < _mtpCache; i++) {
         mask[i] = i <= t ? 0 : negInf;
       }
-      _mtpSig.invoke();
-      k.setAll(0, _mtpSig.outF('output_1'));
-      v.setAll(0, _mtpSig.outF('output_2'));
+      _mtpStep.invoke();
       if (t >= 1) {
-        final heads = _mtpSig.outF('output_0');
-        final vocab = heads.length ~/ (codeGroups - 1);
+        // Each step only evaluates the one LM head it needs.
+        final head = _mtpHeads[t - 1];
+        head.inF('hidden').setAll(0, stepHidden);
+        head.invoke();
         codes.add(
           pickToken(
-            heads,
+            head.outF('output_0'),
             rng,
             greedy: r.greedy,
             topK: r.topK,
             temperature: r.temperature,
-            offset: (t - 1) * vocab,
-            length: vocab,
           ),
         );
       }
@@ -349,22 +399,23 @@ class Qwen3TtsEngine extends TtsEngine {
     return codes;
   }
 
-  /// Decodes `frames[start-c .. end)` with the fixed 64-frame codec graph;
-  /// returns the PCM for frames `[start, end)`.
+  /// Decodes `frames[start-c .. end)` with the smallest codec window that
+  /// fits; returns the PCM for frames `[start, end)`.
   Float32List _decodeWindow(List<Int32List> frames, int start, int end) {
     final c = math.min(leftContext, start);
     final from = start - c;
     final len = end - from;
-    final buf = Int32List(codeGroups * _codecChunk);
+    final (window, sig) = _codecSigs.firstWhere((w) => w.$1 >= len);
+    final buf = Int32List(codeGroups * window);
     for (var t = 0; t < len; t++) {
       final f = frames[from + t];
       for (var g = 0; g < codeGroups; g++) {
-        buf[g * _codecChunk + t] = f[g];
+        buf[g * window + t] = f[g];
       }
     }
-    _codecSig.input('args_0').setTo(buf);
-    _codecSig.invoke();
-    final wav = _codecSig.outF(_codecSig.outputNames.first);
+    sig.input('codes').setTo(buf);
+    sig.invoke();
+    final wav = sig.outF(sig.outputNames.first);
     return Float32List.fromList(
       Float32List.sublistView(wav, c * samplesPerFrame, len * samplesPerFrame),
     );
