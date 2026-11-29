@@ -1,10 +1,25 @@
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:path/path.dart' as p;
 
 import 'custom_ops.dart';
 import 'ffi.dart';
+
+/// What the GPU delegate persists in [GraphConfig.cacheDir] between runs.
+enum GpuCacheMode {
+  off,
+
+  /// The delegate's whole compiled inference context (kernels, shader
+  /// source, buffer layout): skips graph conversion and kernel generation.
+  program,
+
+  /// Only the driver-compiled shader pipelines (the WebGPU/Dawn pipeline
+  /// cache): skips the driver's shader compilation, which dominates on D3D12.
+  shaders,
+}
 
 /// Where a [CompiledGraph] should run, independent of app-level settings.
 class GraphConfig {
@@ -14,6 +29,8 @@ class GraphConfig {
     this.cpuFallback = true,
     this.fp16 = false,
     this.cpuThreads = 4,
+    this.cacheMode = GpuCacheMode.off,
+    this.cacheDir,
   });
 
   final bool gpu;
@@ -26,12 +43,20 @@ class GraphConfig {
   final bool fp16;
   final int cpuThreads;
 
+  /// GPU only. Needs a writable [cacheDir]; entries are keyed by the model
+  /// file's name and size, and the delegate fingerprints the graph and its
+  /// options on top of that, so a stale entry is rebuilt, never misused.
+  final GpuCacheMode cacheMode;
+  final String? cacheDir;
+
   GraphConfig copyWith({bool? fp16}) => GraphConfig(
     gpu: gpu,
     npu: npu,
     cpuFallback: cpuFallback,
     fp16: fp16 ?? this.fp16,
     cpuThreads: cpuThreads,
+    cacheMode: cacheMode,
+    cacheDir: cacheDir,
   );
 
   int get hardwareMask {
@@ -124,9 +149,24 @@ class CompiledGraph {
   /// Environment shared by every graph in this isolate.
   static Handle? _sharedEnv;
 
-  static Handle _environment(LiteRtApi api) {
+  /// The cache directory the shared environment's GPU device was created
+  /// for, and how many graphs are using it.
+  ///
+  /// The WebGPU pipeline cache is attached when the runtime creates its GPU
+  /// device (on the first GPU compile), from that compile's options, and later
+  /// graphs reuse it. So an environment can't serve a graph that wants a
+  /// different `shaders` cache, and is recreated once nothing uses it.
+  static String? _envCacheDir;
+  static var _liveGraphs = 0;
+
+  static Handle _environment(LiteRtApi api, String? shaderCacheDir) {
     final existing = _sharedEnv;
-    if (existing != null) return existing;
+    if (existing != null) {
+      if (_envCacheDir == shaderCacheDir || _liveGraphs > 0) return existing;
+      api.destroyEnvironment(existing);
+      _sharedEnv = null;
+    }
+    _envCacheDir = shaderCacheDir;
     final dir = api.libraryDir;
     final opts = calloc<Uint8>(envOptionBytes);
     Pointer<Utf8>? dirStr;
@@ -210,9 +250,56 @@ class CompiledGraph {
     return graph;
   }
 
+  /// TOML for the `gpu_options` payload.
+  static String _gpuToml(String path, GraphConfig config) {
+    // LiteRtDelegatePrecision: 1 = FP16, 2 = FP32.
+    final toml = StringBuffer('precision = ${config.fp16 ? 1 : 2}\n');
+    final dir = config.cacheDir;
+    if (config.cacheMode != GpuCacheMode.off && dir != null) {
+      final key = _cacheKey(path);
+      // The parser strips quotes but doesn't unescape, so Windows paths need
+      // literal ('...') strings, which can't contain a quote themselves.
+      if (key != null && !dir.contains("'") && !dir.contains('\n')) {
+        Directory(dir).createSync(recursive: true);
+        toml
+          ..writeln("serialization_dir = '$dir'")
+          ..writeln("model_cache_key = '$key'")
+          ..writeln('serialize_program_cache = true');
+        if (config.cacheMode == GpuCacheMode.shaders) {
+          toml.writeln('cache_only_compiled_programs = true');
+        }
+      }
+    }
+    // TEMP-EXPERIMENT: extra delegate options, e.g. "a = true;b = true".
+    final extra = Platform.environment['LITERT_GPU_EXTRA_TOML'];
+    if (extra != null && extra.isNotEmpty) {
+      toml.writeln(extra.replaceAll(';', '\n'));
+    }
+    return toml.toString();
+  }
+
+  /// Names the cache entries of the model file at [path]. The runtime also
+  /// fingerprints the graph, so size is only there to tell apart files that
+  /// share a name.
+  static String? _cacheKey(String path) {
+    final file = File(path);
+    if (!file.existsSync()) return null;
+    final stem = p.basenameWithoutExtension(path);
+    final safe = stem.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+    return '${safe}_${file.lengthSync().toRadixString(16)}';
+  }
+
   static CompiledGraph _compile(String path, GraphConfig config, String? note) {
     final api = LiteRtApi.instance;
-    final env = _environment(api);
+    final useCache = config.gpu &&
+        config.cacheMode != GpuCacheMode.off &&
+        config.cacheDir != null;
+    final env = _environment(
+      api,
+      useCache && config.cacheMode == GpuCacheMode.shaders
+          ? config.cacheDir
+          : null,
+    );
     final out = calloc<Pointer<Void>>();
     final pathStr = path.toNativeUtf8();
     Handle? model, options, compiled;
@@ -238,11 +325,10 @@ class CompiledGraph {
         'AddOpaqueOptions(cpu)',
       );
       if (config.gpu) {
-        // LiteRtDelegatePrecision: 1 = FP16, 2 = FP32.
         api.check(
           api.addOpaqueOptions(
             options,
-            _opaque(api, 'gpu_options', 'precision = ${config.fp16 ? 1 : 2}\n'),
+            _opaque(api, 'gpu_options', _gpuToml(path, config)),
           ),
           'AddOpaqueOptions(gpu)',
         );
@@ -253,6 +339,7 @@ class CompiledGraph {
         'CreateCompiledModel',
       );
       compiled = out.value;
+      _liveGraphs++;
       return CompiledGraph._(
         api,
         env,
@@ -417,6 +504,7 @@ class CompiledGraph {
       s._dispose();
     }
     _open.clear();
+    _liveGraphs--;
     _api.destroyCompiledModel(_compiled);
     _api.destroyOptions(_options);
     _api.destroyModel(_model);

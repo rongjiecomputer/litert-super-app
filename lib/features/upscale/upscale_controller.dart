@@ -22,7 +22,9 @@ class UpscaleController extends ChangeNotifier {
     required this.models,
     required this.caps,
   }) {
-    options = settings.inferenceOptions(useCaseId, caps);
+    options = settings
+        .inferenceOptions(useCaseId, caps)
+        .copyWith(compileCache: settings.compileCache(spec.id));
     final params = settings.useCaseParams(useCaseId);
     overlap = (params['overlap'] as num?)?.toInt() ?? 8;
     videoScale = (params['videoScale'] as num?)?.toDouble() ?? 0.5;
@@ -84,6 +86,9 @@ class UpscaleController extends ChangeNotifier {
   void setOptions(InferenceOptions o) {
     options = o.sanitized(caps);
     settings.setInferenceOptions(useCaseId, options);
+    if (options.compileCache != settings.compileCache(spec.id)) {
+      settings.setCompileCache(spec.id, options.compileCache);
+    }
     _notify();
   }
 

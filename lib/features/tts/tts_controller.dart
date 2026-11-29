@@ -84,6 +84,7 @@ class TtsController extends ChangeNotifier {
     topK = (pr['topK'] as num?)?.toInt() ?? 50;
     greedy = pr['greedy'] as bool? ?? false;
     text = pr['text'] as String? ?? sampleText[engine]!;
+    options = options.copyWith(compileCache: settings.compileCache(spec.id));
     _loadCustomVoices();
   }
 
@@ -183,6 +184,9 @@ class TtsController extends ChangeNotifier {
   void setOptions(InferenceOptions o) {
     options = o.sanitized(caps);
     settings.setInferenceOptions(useCaseId, options);
+    if (options.compileCache != settings.compileCache(spec.id)) {
+      settings.setCompileCache(spec.id, options.compileCache);
+    }
     _notify();
   }
 
@@ -191,6 +195,8 @@ class TtsController extends ChangeNotifier {
     // Swap in the other engine's sample if the text is still a sample.
     if (sampleText.values.contains(text)) text = sampleText[k]!;
     engine = k;
+    // The compile cache is a per-model choice, so it follows the engine.
+    options = options.copyWith(compileCache: settings.compileCache(spec.id));
     _saveParams();
     _notify();
   }

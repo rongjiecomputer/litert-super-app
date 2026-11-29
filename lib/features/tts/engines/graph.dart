@@ -35,7 +35,10 @@ class LiteRtGraph {
         ? o
         : o.copyWith(accelerator: AcceleratorKind.cpu);
     return LiteRtGraph._(
-      CompiledGraph.open(path, graphConfigFor(effective, threads: threads)),
+      CompiledGraph.open(
+        path,
+        graphConfigFor(effective, threads: threads, modelPath: path),
+      ),
     );
   }
 

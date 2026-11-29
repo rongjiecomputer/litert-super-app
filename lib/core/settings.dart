@@ -50,6 +50,17 @@ class AppSettings extends ChangeNotifier {
     _prefs.setString('options.$useCaseId', jsonEncode(options.toJson()));
   }
 
+  /// Whether GPU compile results of [modelId] are cached on disk. Per model
+  /// rather than per use case: compile time differs wildly between models,
+  /// and a use case can switch between several (TTS engines).
+  bool compileCache(String modelId) =>
+      _prefs.getBool('compileCache.$modelId') ?? false;
+
+  void setCompileCache(String modelId, bool value) {
+    _prefs.setBool('compileCache.$modelId', value);
+    notifyListeners();
+  }
+
   Map<String, Object?> useCaseParams(String useCaseId) {
     final raw = _prefs.getString('params.$useCaseId');
     if (raw == null) return {};

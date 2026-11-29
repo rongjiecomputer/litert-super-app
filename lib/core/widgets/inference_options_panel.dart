@@ -116,6 +116,20 @@ class InferenceOptionsPanel extends StatelessWidget {
                   ? (v) => onChanged(o.copyWith(cpuFallback: v))
                   : null,
             ),
+          if (o.accelerator == AcceleratorKind.gpu)
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Cache compiled GPU kernels'),
+              subtitle: const Text(
+                'Saved per model on disk. The first load is as slow as '
+                'before; later loads skip most of the compile time.',
+              ),
+              value: o.compileCache,
+              onChanged: enabled
+                  ? (v) => onChanged(o.copyWith(compileCache: v))
+                  : null,
+            ),
           LabeledField(
             label: 'CPU threads: ${o.cpuThreads}',
             help: 'XNNPACK threads for CPU compute and CPU fallback ops.',

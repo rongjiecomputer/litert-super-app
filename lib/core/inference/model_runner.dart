@@ -2,16 +2,32 @@ import 'dart:typed_data';
 
 import '../litert/compiled_graph.dart';
 import '../models/model_spec.dart';
+import '../paths.dart';
 import 'inference_options.dart';
 
-/// Maps app-level [InferenceOptions] to a LiteRT [GraphConfig].
-GraphConfig graphConfigFor(InferenceOptions o, {int? threads}) => GraphConfig(
-  gpu: o.accelerator == AcceleratorKind.gpu,
-  npu: o.accelerator == AcceleratorKind.npu,
-  cpuFallback: o.cpuFallback,
-  fp16: o.precision == PrecisionKind.fp16,
-  cpuThreads: threads ?? o.cpuThreads,
-);
+/// Maps app-level [InferenceOptions] to a LiteRT [GraphConfig]. [modelPath]
+/// (the graph file) decides where compile caches go.
+GraphConfig graphConfigFor(
+  InferenceOptions o, {
+  int? threads,
+  String? modelPath,
+}) {
+  final cacheDir = o.compileCache && modelPath != null
+      ? AppPaths.compileCacheDir(modelPath)
+      : null;
+  return GraphConfig(
+    gpu: o.accelerator == AcceleratorKind.gpu,
+    npu: o.accelerator == AcceleratorKind.npu,
+    cpuFallback: o.cpuFallback,
+    fp16: o.precision == PrecisionKind.fp16,
+    cpuThreads: threads ?? o.cpuThreads,
+    cacheMode: cacheDir == null ? GpuCacheMode.off : kCompileCacheMode,
+    cacheDir: cacheDir,
+  );
+}
+
+/// What "cache compiled kernels" stores; see [GpuCacheMode].
+const kCompileCacheMode = GpuCacheMode.program;
 
 /// A loaded single-input / single-output float model, run through the LiteRT
 /// `CompiledModel` C API.
@@ -25,7 +41,7 @@ class ModelRunner {
   final InferenceOptions _options;
 
   static ModelRunner load(String path, ModelSpec spec, InferenceOptions o) {
-    final graph = CompiledGraph.open(path, graphConfigFor(o));
+    final graph = CompiledGraph.open(path, graphConfigFor(o, modelPath: path));
     try {
       final sig = graph.signature();
       final in0 = sig.inputAt(0), out0 = sig.outputAt(0);

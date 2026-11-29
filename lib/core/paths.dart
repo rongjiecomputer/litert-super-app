@@ -21,6 +21,26 @@ class AppPaths {
 
   String modelDir(String modelId) => p.join(models, modelId);
 
+  /// Where the GPU runtime keeps compiled-model caches for the model whose
+  /// graph file is [modelFile] (`<root>/models/<id>/...`): `cache/compiled/<id>`.
+  /// Null when the file isn't under a `models` folder (tests, ad-hoc paths).
+  ///
+  /// Derived from the path so graph-opening code needs no extra plumbing; the
+  /// caches are disposable, and deleting a model's folder leaves only a
+  /// harmless stale cache behind.
+  static String? compileCacheDir(String modelFile) {
+    final ctx = p.context;
+    var dir = ctx.dirname(ctx.absolute(modelFile));
+    while (true) {
+      final parent = ctx.dirname(dir);
+      if (parent == dir) return null;
+      if (ctx.basename(parent) == 'models') {
+        return ctx.join(ctx.dirname(parent), 'cache', 'compiled', ctx.basename(dir));
+      }
+      dir = parent;
+    }
+  }
+
   static Future<AppPaths> resolve() async {
     final isMobile = Platform.isAndroid || Platform.isIOS;
     final mobileBase = isMobile

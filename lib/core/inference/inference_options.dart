@@ -25,10 +25,17 @@ class InferenceOptions {
     this.precision = PrecisionKind.fp32,
     this.cpuFallback = true,
     this.cpuThreads = 4,
+    this.compileCache = false,
   });
 
   final AcceleratorKind accelerator;
   final PrecisionKind precision;
+
+  /// Persist the GPU runtime's compiled kernels on disk so reloading the
+  /// model skips most of its compile time. A per-model choice (see
+  /// `AppSettings.compileCache`), so it is not part of [toJson]; controllers
+  /// fill it in from the model being loaded.
+  final bool compileCache;
 
   /// Let LiteRT run ops the GPU/NPU can't handle on the CPU.
   final bool cpuFallback;
@@ -41,11 +48,13 @@ class InferenceOptions {
     PrecisionKind? precision,
     bool? cpuFallback,
     int? cpuThreads,
+    bool? compileCache,
   }) => InferenceOptions(
     accelerator: accelerator ?? this.accelerator,
     precision: precision ?? this.precision,
     cpuFallback: cpuFallback ?? this.cpuFallback,
     cpuThreads: cpuThreads ?? this.cpuThreads,
+    compileCache: compileCache ?? this.compileCache,
   );
 
   /// Returns options valid for [caps], replacing unsupported choices.
@@ -99,11 +108,12 @@ class InferenceOptions {
       other.accelerator == accelerator &&
       other.precision == precision &&
       other.cpuFallback == cpuFallback &&
-      other.cpuThreads == cpuThreads;
+      other.cpuThreads == cpuThreads &&
+      other.compileCache == compileCache;
 
   @override
   int get hashCode =>
-      Object.hash(accelerator, precision, cpuFallback, cpuThreads);
+      Object.hash(accelerator, precision, cpuFallback, cpuThreads, compileCache);
 }
 
 /// What the current OS build of the LiteRT runtime can actually run.

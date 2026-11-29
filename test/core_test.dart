@@ -3,6 +3,7 @@ import 'package:ai_litert/core/metrics/run_metrics.dart';
 import 'package:ai_litert/core/paths.dart';
 import 'package:ai_litert/features/upscale/ffmpeg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   group('AppPaths.resolveRoot', () {
@@ -41,7 +42,35 @@ void main() {
     });
   });
 
+  group('AppPaths.compileCacheDir', () {
+    test('maps a graph file to cache/compiled/<model id>', () {
+      final root = p.absolute('litert-lm');
+      expect(
+        AppPaths.compileCacheDir(p.join(root, 'models', 'qwen', 'talker.tflite')),
+        p.join(root, 'cache', 'compiled', 'qwen'),
+      );
+      // Graphs in subfolders of a model still belong to that model.
+      expect(
+        AppPaths.compileCacheDir(
+          p.join(root, 'models', 'qwen', 'legacy', 'codec.tflite'),
+        ),
+        p.join(root, 'cache', 'compiled', 'qwen'),
+      );
+    });
+
+    test('is null outside a models folder', () {
+      expect(AppPaths.compileCacheDir(p.absolute('scratch/model.tflite')), isNull);
+    });
+  });
+
   group('InferenceOptions', () {
+    test('compileCache is per model, so not part of the saved JSON', () {
+      const o = InferenceOptions(compileCache: true);
+      expect(o.toJson().containsKey('compileCache'), isFalse);
+      expect(InferenceOptions.fromJson(o.toJson()).compileCache, isFalse);
+      expect(o == o.copyWith(compileCache: false), isFalse);
+    });
+
     test('JSON round-trip', () {
       const o = InferenceOptions(
         accelerator: AcceleratorKind.cpu,
