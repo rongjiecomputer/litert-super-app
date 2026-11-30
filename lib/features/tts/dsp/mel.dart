@@ -76,9 +76,7 @@ double _hzToMel(double f) {
   const minLogHz = 1000.0;
   const minLogMel = minLogHz / fSp;
   final logStep = math.log(6.4) / 27.0;
-  return f >= minLogHz
-      ? minLogMel + math.log(f / minLogHz) / logStep
-      : f / fSp;
+  return f >= minLogHz ? minLogMel + math.log(f / minLogHz) / logStep : f / fSp;
 }
 
 double _melToHz(double m) {

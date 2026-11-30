@@ -16,7 +16,12 @@ typedef ArpabetFallback = List<String> Function(String word);
 ///
 /// No POS context is used, so homographs take their first CMU entry.
 class EnglishPhonemizer {
-  EnglishPhonemizer(this.cmu, this.vocab, {this.fallback, this.british = false});
+  EnglishPhonemizer(
+    this.cmu,
+    this.vocab, {
+    this.fallback,
+    this.british = false,
+  });
 
   final Map<String, String> cmu;
   final Map<String, int> vocab;
@@ -39,8 +44,11 @@ class EnglishPhonemizer {
 
   /// Kokoro `config.json` → phoneme vocabulary.
   static Map<String, int> loadVocab(String configPath) {
-    final json = jsonDecode(File(configPath).readAsStringSync()) as Map<String, dynamic>;
-    return (json['vocab'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as int));
+    final json =
+        jsonDecode(File(configPath).readAsStringSync()) as Map<String, dynamic>;
+    return (json['vocab'] as Map<String, dynamic>).map(
+      (k, v) => MapEntry(k, v as int),
+    );
   }
 
   /// Phoneme ids for [text] (one sentence or more), without BOS/EOS.
@@ -108,7 +116,8 @@ class EnglishPhonemizer {
   void _spellOut(String word, List<int> out) {
     var first = true;
     for (final c in word.split('')) {
-      final arpa = _letters[c] ?? (_digitWords[c] != null ? cmu[_digitWords[c]] : null);
+      final arpa =
+          _letters[c] ?? (_digitWords[c] != null ? cmu[_digitWords[c]] : null);
       if (arpa == null) continue;
       if (!first) out.add(spaceId);
       first = false;
@@ -204,7 +213,10 @@ class EnglishPhonemizer {
     // Trim stray apostrophes/hyphens at word edges ("'quoted'", "--").
     return [
       for (final t in tokens)
-        if (_punct.contains(t)) t else t.replaceAll(RegExp(r"^['-]+|['-]+$"), ''),
+        if (_punct.contains(t))
+          t
+        else
+          t.replaceAll(RegExp(r"^['-]+|['-]+$"), ''),
     ].where((t) => t.isNotEmpty).toList();
   }
 
@@ -247,7 +259,9 @@ abstract final class EnglishTextNormalizer {
       RegExp(r'(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])'),
       (_) => ' ',
     );
-    t = t.replaceAllMapped(RegExp(r'\$\s?(\d+(?:,\d{3})*)(?:\.(\d{1,2}))?'), (m) {
+    t = t.replaceAllMapped(RegExp(r'\$\s?(\d+(?:,\d{3})*)(?:\.(\d{1,2}))?'), (
+      m,
+    ) {
       final dollars = cardinal(int.parse(m[1]!.replaceAll(',', '')));
       final cents = m[2];
       if (cents != null && cents.isNotEmpty) {
@@ -264,7 +278,11 @@ abstract final class EnglishTextNormalizer {
     t = t.replaceAllMapped(RegExp(r'\b(1[1-9]|20)(\d\d)\b(?![.,]\d)'), (m) {
       final hi = int.parse(m[1]!), lo = int.parse(m[2]!);
       if (hi == 20 && lo < 10) return cardinal(hi * 100 + lo);
-      return '${cardinal(hi)} ${lo == 0 ? 'hundred' : lo < 10 ? 'oh ${cardinal(lo)}' : cardinal(lo)}';
+      return '${cardinal(hi)} ${lo == 0
+          ? 'hundred'
+          : lo < 10
+          ? 'oh ${cardinal(lo)}'
+          : cardinal(lo)}';
     });
     t = t.replaceAllMapped(
       RegExp(r'\d+(?:,\d{3})*(?:\.\d+)?'),
@@ -281,7 +299,11 @@ abstract final class EnglishTextNormalizer {
     final dot = clean.indexOf('.');
     if (dot < 0) return cardinal(int.parse(clean));
     final ip = dot == 0 ? 0 : int.parse(clean.substring(0, dot));
-    final frac = clean.substring(dot + 1).split('').map((d) => _ones[int.parse(d)]).join(' ');
+    final frac = clean
+        .substring(dot + 1)
+        .split('')
+        .map((d) => _ones[int.parse(d)])
+        .join(' ');
     return '${cardinal(ip)} point $frac';
   }
 
@@ -303,8 +325,11 @@ abstract final class EnglishTextNormalizer {
   static String ordinal(int n) {
     final words = cardinal(n).split(' ');
     final last = words.removeLast();
-    final ord = _ordinalWords[last] ??
-        (last.endsWith('y') ? '${last.substring(0, last.length - 1)}ieth' : '${last}th');
+    final ord =
+        _ordinalWords[last] ??
+        (last.endsWith('y')
+            ? '${last.substring(0, last.length - 1)}ieth'
+            : '${last}th');
     return [...words, ord].join(' ');
   }
 
@@ -315,7 +340,9 @@ abstract final class EnglishTextNormalizer {
     if (t >= 1 && t <= 19) {
       parts.add(_ones[t]);
     } else if (t >= 20) {
-      parts.add(t % 10 == 0 ? _tens[t ~/ 10] : '${_tens[t ~/ 10]} ${_ones[t % 10]}');
+      parts.add(
+        t % 10 == 0 ? _tens[t ~/ 10] : '${_tens[t ~/ 10]} ${_ones[t % 10]}',
+      );
     }
     return parts.join(' ');
   }

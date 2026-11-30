@@ -19,7 +19,17 @@ import 'tts_controller.dart';
 
 const _audioTypes = XTypeGroup(
   label: 'Audio',
-  extensions: ['wav', 'mp3', 'm4a', 'flac', 'ogg', 'opus', 'aac', 'webm', 'mp4'],
+  extensions: [
+    'wav',
+    'mp3',
+    'm4a',
+    'flac',
+    'ogg',
+    'opus',
+    'aac',
+    'webm',
+    'mp4',
+  ],
 );
 
 class TtsPage extends StatefulWidget {
@@ -46,7 +56,11 @@ class _TtsPageState extends State<TtsPage> {
       caps: PlatformCaps.current(),
       // Cloned voices live next to the model but outside its catalog files,
       // so deleting/re-downloading the model keeps them.
-      voicesDir: p.join(s.paths.modelDir(ModelCatalog.qwen3Tts06b.id), 'voices', 'cloned'),
+      voicesDir: p.join(
+        s.paths.modelDir(ModelCatalog.qwen3Tts06b.id),
+        'voices',
+        'cloned',
+      ),
       tempDir: p.join(s.paths.cache, 'tts'),
     );
     _text = TextEditingController(text: c.text);
@@ -96,7 +110,9 @@ class _TtsPageState extends State<TtsPage> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(child: SingleChildScrollView(child: workspace)),
+                          Expanded(
+                            child: SingleChildScrollView(child: workspace),
+                          ),
                           const SizedBox(width: 20),
                           SizedBox(
                             width: 380,
@@ -134,7 +150,9 @@ class _TtsPageState extends State<TtsPage> {
                 value: k,
                 label: Text(k.label),
                 icon: Icon(
-                  k == TtsEngineKind.kokoro ? Icons.bolt_outlined : Icons.translate,
+                  k == TtsEngineKind.kokoro
+                      ? Icons.bolt_outlined
+                      : Icons.translate,
                 ),
               ),
           ],
@@ -170,7 +188,8 @@ class _TtsPageState extends State<TtsPage> {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  if (c.busy == TtsBusy.synthesizing || c.busy == TtsBusy.loading)
+                  if (c.busy == TtsBusy.synthesizing ||
+                      c.busy == TtsBusy.loading)
                     FilledButton.tonalIcon(
                       onPressed: c.cancel,
                       icon: const Icon(Icons.stop),
@@ -178,7 +197,8 @@ class _TtsPageState extends State<TtsPage> {
                     )
                   else
                     FilledButton.icon(
-                      onPressed: !busy && c.modelReady && c.text.trim().isNotEmpty
+                      onPressed:
+                          !busy && c.modelReady && c.text.trim().isNotEmpty
                           ? c.synthesize
                           : null,
                       icon: const Icon(Icons.graphic_eq),
@@ -213,12 +233,16 @@ class _TtsPageState extends State<TtsPage> {
     return Row(
       children: [
         if (c.isBusy) ...[
-          const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
           const SizedBox(width: 8),
         ],
         Expanded(
           child: Text(
-            c.status ?? (c.modelReady ? 'Ready' : 'Download the model to start'),
+            c.status ??
+                (c.modelReady ? 'Ready' : 'Download the model to start'),
             style: theme.textTheme.bodySmall,
             overflow: TextOverflow.ellipsis,
             maxLines: 2,
@@ -230,7 +254,9 @@ class _TtsPageState extends State<TtsPage> {
 
   Widget _voiceControls() {
     final voices = c.voices;
-    final selected = voices.any((v) => v.id == c.voiceId) ? c.voiceId : voices.first.id;
+    final selected = voices.any((v) => v.id == c.voiceId)
+        ? c.voiceId
+        : voices.first.id;
     final enabled = !c.isBusy;
     return Wrap(
       spacing: 16,
@@ -271,7 +297,10 @@ class _TtsPageState extends State<TtsPage> {
                 isDense: true,
               ),
               items: [
-                const DropdownMenuItem(value: 'auto', child: Text('Auto-detect')),
+                const DropdownMenuItem(
+                  value: 'auto',
+                  child: Text('Auto-detect'),
+                ),
                 for (final l in Qwen3TtsEngine.languages.keys)
                   DropdownMenuItem(
                     value: l,
@@ -363,10 +392,14 @@ class _TtsPageState extends State<TtsPage> {
   Future<void> _saveWav() async {
     final loc = await getSaveLocation(
       suggestedName: 'speech-${DateTime.now().millisecondsSinceEpoch}.wav',
-      acceptedTypeGroups: const [XTypeGroup(label: 'WAV', extensions: ['wav'])],
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'WAV', extensions: ['wav']),
+      ],
     );
     if (loc == null) return;
-    final path = loc.path.toLowerCase().endsWith('.wav') ? loc.path : '${loc.path}.wav';
+    final path = loc.path.toLowerCase().endsWith('.wav')
+        ? loc.path
+        : '${loc.path}.wav';
     await c.saveWav(path);
   }
 
@@ -413,7 +446,8 @@ class _TtsPageState extends State<TtsPage> {
             ),
           DropTarget(
             onDragDone: (d) {
-              if (d.files.isNotEmpty && !busy) c.setReferenceFile(d.files.first.path);
+              if (d.files.isNotEmpty && !busy)
+                c.setReferenceFile(d.files.first.path);
             },
             child: Container(
               padding: const EdgeInsets.all(12),
@@ -433,58 +467,69 @@ class _TtsPageState extends State<TtsPage> {
                       onCancel: () => setState(() => _trimming = false),
                     )
                   : Row(
-                children: [
-                  Icon(
-                    ref == null ? Icons.upload_file : Icons.audio_file,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      rec.recording
-                          ? 'Recording… ${rec.elapsed.inSeconds} s'
-                          : ref == null
-                          ? 'Drop an audio file here, pick one, or record'
-                          : '${c.referenceName} · ${ref.seconds.toStringAsFixed(1)} s',
-                      overflow: TextOverflow.ellipsis,
+                      children: [
+                        Icon(
+                          ref == null ? Icons.upload_file : Icons.audio_file,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            rec.recording
+                                ? 'Recording… ${rec.elapsed.inSeconds} s'
+                                : ref == null
+                                ? 'Drop an audio file here, pick one, or record'
+                                : '${c.referenceName} · ${ref.seconds.toStringAsFixed(1)} s',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (rec.recording)
+                          SizedBox(
+                            width: 60,
+                            child: LinearProgressIndicator(value: rec.level),
+                          ),
+                        IconButton(
+                          tooltip: 'Pick audio file',
+                          onPressed: busy || rec.recording
+                              ? null
+                              : _pickReference,
+                          icon: const Icon(Icons.folder_open_outlined),
+                        ),
+                        IconButton(
+                          tooltip: rec.recording
+                              ? 'Stop recording'
+                              : 'Record from microphone',
+                          onPressed: busy ? null : c.toggleRecording,
+                          icon: Icon(
+                            rec.recording ? Icons.stop_circle : Icons.mic_none,
+                          ),
+                          color: rec.recording ? theme.colorScheme.error : null,
+                        ),
+                        IconButton(
+                          tooltip: 'Trim reference',
+                          onPressed: ref == null || busy || rec.recording
+                              ? null
+                              : () => setState(() => _trimming = true),
+                          icon: const Icon(Icons.content_cut),
+                        ),
+                        IconButton(
+                          tooltip: 'Listen to reference',
+                          onPressed: ref == null || busy || rec.recording
+                              ? null
+                              : c.previewReference,
+                          icon: const Icon(Icons.hearing),
+                        ),
+                      ],
                     ),
-                  ),
-                  if (rec.recording)
-                    SizedBox(
-                      width: 60,
-                      child: LinearProgressIndicator(value: rec.level),
-                    ),
-                  IconButton(
-                    tooltip: 'Pick audio file',
-                    onPressed: busy || rec.recording ? null : _pickReference,
-                    icon: const Icon(Icons.folder_open_outlined),
-                  ),
-                  IconButton(
-                    tooltip: rec.recording ? 'Stop recording' : 'Record from microphone',
-                    onPressed: busy ? null : c.toggleRecording,
-                    icon: Icon(rec.recording ? Icons.stop_circle : Icons.mic_none),
-                    color: rec.recording ? theme.colorScheme.error : null,
-                  ),
-                  IconButton(
-                    tooltip: 'Trim reference',
-                    onPressed: ref == null || busy || rec.recording
-                        ? null
-                        : () => setState(() => _trimming = true),
-                    icon: const Icon(Icons.content_cut),
-                  ),
-                  IconButton(
-                    tooltip: 'Listen to reference',
-                    onPressed: ref == null || busy || rec.recording ? null : c.previewReference,
-                    icon: const Icon(Icons.hearing),
-                  ),
-                ],
-              ),
             ),
           ),
           if (rec.error != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(rec.error!, style: TextStyle(color: theme.colorScheme.error)),
+              child: Text(
+                rec.error!,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
             ),
           if (showTrimmer)
             Padding(
@@ -499,18 +544,26 @@ class _TtsPageState extends State<TtsPage> {
               padding: const EdgeInsets.only(top: 6),
               child: Row(
                 children: [
-                  Icon(Icons.warning_amber_rounded, size: 18, color: theme.colorScheme.error),
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: theme.colorScheme.error,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Reference is ${ref!.seconds.toStringAsFixed(1)} s; cloning with a '
                       'transcript needs at most '
                       '${TtsController.maxReferenceSeconds.toStringAsFixed(0)} s.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ),
                   TextButton.icon(
-                    onPressed: busy ? null : () => setState(() => _trimming = true),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => _trimming = true),
                     icon: const Icon(Icons.content_cut, size: 18),
                     label: const Text('Trim'),
                   ),
@@ -548,14 +601,16 @@ class _TtsPageState extends State<TtsPage> {
               ),
               const SizedBox(width: 12),
               FilledButton.icon(
-                onPressed: !busy &&
+                onPressed:
+                    !busy &&
                         ref != null &&
                         c.hasSpeakerEncoder &&
                         !tooLong &&
                         !showTrimmer &&
                         (!transcript || c.hasCodecEncoder) &&
                         _voiceName.text.trim().isNotEmpty
-                    ? () => c.cloneVoice(_voiceName.text, refText: _refText.text)
+                    ? () =>
+                          c.cloneVoice(_voiceName.text, refText: _refText.text)
                     : null,
                 icon: const Icon(Icons.person_add_alt),
                 label: Text(transcript ? 'Clone with transcript' : 'Clone'),
@@ -571,7 +626,9 @@ class _TtsPageState extends State<TtsPage> {
                 for (final v in c.customVoices)
                   InputChip(
                     avatar: Icon(
-                      v.icl != null ? Icons.subtitles_outlined : Icons.graphic_eq,
+                      v.icl != null
+                          ? Icons.subtitles_outlined
+                          : Icons.graphic_eq,
                       size: 18,
                     ),
                     tooltip: v.icl != null
@@ -605,9 +662,7 @@ class _TtsPageState extends State<TtsPage> {
           children: [
             Icon(Icons.info_outline, color: theme.colorScheme.secondary),
             const SizedBox(width: 12),
-            Expanded(
-              child: Text(message, style: theme.textTheme.bodySmall),
-            ),
+            Expanded(child: Text(message, style: theme.textTheme.bodySmall)),
             const SizedBox(width: 12),
             OutlinedButton(
               onPressed: c.isBusy ? null : () => _importEncoder(onImport),
@@ -624,7 +679,9 @@ class _TtsPageState extends State<TtsPage> {
     if (f != null) await c.setReferenceFile(f.path);
   }
 
-  Future<void> _importEncoder(Future<void> Function(String path) onImport) async {
+  Future<void> _importEncoder(
+    Future<void> Function(String path) onImport,
+  ) async {
     final f = await openFile(
       acceptedTypeGroups: const [
         XTypeGroup(label: 'LiteRT model', extensions: ['tflite']),
@@ -640,8 +697,14 @@ class _TtsPageState extends State<TtsPage> {
         title: Text('Delete voice "${v.name}"?'),
         content: Text('This removes ${v.path}.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -670,7 +733,9 @@ class _TtsPageState extends State<TtsPage> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Greedy decoding'),
-                subtitle: const Text('Deterministic; matches the PyTorch reference'),
+                subtitle: const Text(
+                  'Deterministic; matches the PyTorch reference',
+                ),
                 value: c.greedy,
                 onChanged: enabled ? (v) => c.setParams(greedy: v) : null,
               ),
@@ -682,7 +747,9 @@ class _TtsPageState extends State<TtsPage> {
                     min: 0.1,
                     max: 1.5,
                     divisions: 28,
-                    onChanged: enabled ? (v) => c.setParams(temperature: v) : null,
+                    onChanged: enabled
+                        ? (v) => c.setParams(temperature: v)
+                        : null,
                   ),
                 ),
                 LabeledField(
@@ -692,7 +759,9 @@ class _TtsPageState extends State<TtsPage> {
                     min: 1,
                     max: 100,
                     divisions: 99,
-                    onChanged: enabled ? (v) => c.setParams(topK: v.round()) : null,
+                    onChanged: enabled
+                        ? (v) => c.setParams(topK: v.round())
+                        : null,
                   ),
                 ),
               ],
@@ -729,7 +798,12 @@ class _TtsMetrics extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(k, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                Text(
+                  k,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
                 Text(v, style: theme.textTheme.titleSmall),
               ],
             ),
@@ -745,7 +819,9 @@ class _TtsMetrics extends StatelessWidget {
           child: r == null
               ? Text(
                   'Speak some text to see timings.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -756,7 +832,9 @@ class _TtsMetrics extends StatelessWidget {
                     ),
                     Text(
                       '${r.optionsSummary}  →  ${r.accelerator}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     grid([
@@ -764,8 +842,10 @@ class _TtsMetrics extends StatelessWidget {
                       ('Wall time', formatMs(r.stats.totalMs)),
                       ('Real-time factor', r.stats.rtf.toStringAsFixed(2)),
                       ('First audio', formatMs(r.stats.firstAudioMs)),
-                      if (r.stats.units > 0) ('${r.stats.unitLabel}s', '${r.stats.units}'),
-                      if (r.loadMs != null) ('Load + warm-up', formatMs(r.loadMs!)),
+                      if (r.stats.units > 0)
+                        ('${r.stats.unitLabel}s', '${r.stats.units}'),
+                      if (r.loadMs != null)
+                        ('Load + warm-up', formatMs(r.loadMs!)),
                       ('Peak RAM', formatBytes(r.rssPeak)),
                       ('RAM growth', formatBytes(r.rssDelta)),
                     ]),
@@ -776,16 +856,31 @@ class _TtsMetrics extends StatelessWidget {
                       for (final e in r.stats.stagesMs.entries)
                         Row(
                           children: [
-                            SizedBox(width: 90, child: Text(e.key, style: theme.textTheme.bodySmall)),
+                            SizedBox(
+                              width: 90,
+                              child: Text(
+                                e.key,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
                             Expanded(
                               child: LinearProgressIndicator(
-                                value: r.stats.totalMs == 0 ? 0 : (e.value / r.stats.totalMs).clamp(0.0, 1.0),
+                                value: r.stats.totalMs == 0
+                                    ? 0
+                                    : (e.value / r.stats.totalMs).clamp(
+                                        0.0,
+                                        1.0,
+                                      ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             SizedBox(
                               width: 70,
-                              child: Text(formatMs(e.value), textAlign: TextAlign.end, style: theme.textTheme.bodySmall),
+                              child: Text(
+                                formatMs(e.value),
+                                textAlign: TextAlign.end,
+                                style: theme.textTheme.bodySmall,
+                              ),
                             ),
                           ],
                         ),

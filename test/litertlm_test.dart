@@ -17,9 +17,14 @@ void main() {
 
   test('lists sections with their string metadata', () {
     final f = LitertLmFile.open(fixture);
-    final named = f.sections.where((s) => s.metadata.containsKey('name')).toList();
+    final named = f.sections
+        .where((s) => s.metadata.containsKey('name'))
+        .toList();
     expect(named.map((s) => s.metadata['name']), ['alpha', 'beta']);
-    expect(named.every((s) => s.dataType == LitertLmType.genericBinaryData), isTrue);
+    expect(
+      named.every((s) => s.dataType == LitertLmType.genericBinaryData),
+      isTrue,
+    );
     expect(named[0].length, 17);
     expect(named[1].length, 5120);
     expect(named[1].metadata['kind'], 'table');
@@ -27,7 +32,10 @@ void main() {
 
   test('find selects by type, key and value', () {
     final f = LitertLmFile.open(fixture);
-    expect(f.find(LitertLmType.genericBinaryData, 'name', 'beta')!.length, 5120);
+    expect(
+      f.find(LitertLmType.genericBinaryData, 'name', 'beta')!.length,
+      5120,
+    );
     expect(f.find(LitertLmType.genericBinaryData, 'name', 'gamma'), isNull);
     expect(f.find(LitertLmType.tfliteModel, 'name', 'alpha'), isNull);
   });
@@ -41,18 +49,27 @@ void main() {
     expect(File(alpha).readAsStringSync(), 'hello-section-one');
     expect(
       File(beta).readAsBytesSync(),
-      Uint8List.fromList([for (var r = 0; r < 20; r++) ...List.generate(256, (i) => i)]),
+      Uint8List.fromList([
+        for (var r = 0; r < 20; r++) ...List.generate(256, (i) => i),
+      ]),
     );
     expect(File('$alpha.tmp').existsSync(), isFalse);
   });
 
   test('unpackLitertLm extracts jobs and reports a missing section', () {
     final out = p.join(tmp.path, 'a.bin');
-    unpackLitertLm(fixture, [(out, LitertLmType.genericBinaryData, 'name', 'alpha')]);
+    unpackLitertLm(fixture, [
+      (out, LitertLmType.genericBinaryData, 'name', 'alpha'),
+    ]);
     expect(File(out).readAsStringSync(), 'hello-section-one');
     expect(
       () => unpackLitertLm(fixture, [
-        (p.join(tmp.path, 'x.bin'), LitertLmType.genericBinaryData, 'name', 'nope'),
+        (
+          p.join(tmp.path, 'x.bin'),
+          LitertLmType.genericBinaryData,
+          'name',
+          'nope',
+        ),
       ]),
       throwsFormatException,
     );
@@ -66,11 +83,17 @@ void main() {
 
   test('prefix and header parse from separate byte ranges (remote reads)', () {
     final bytes = File(fixture).readAsBytesSync();
-    final end = LitertLmFile.headerEnd(Uint8List.sublistView(bytes, 0, LitertLmFile.prefixBytes));
-    final sections = LitertLmFile.parseSections(Uint8List.sublistView(bytes, LitertLmFile.prefixBytes, end));
+    final end = LitertLmFile.headerEnd(
+      Uint8List.sublistView(bytes, 0, LitertLmFile.prefixBytes),
+    );
+    final sections = LitertLmFile.parseSections(
+      Uint8List.sublistView(bytes, LitertLmFile.prefixBytes, end),
+    );
     final local = LitertLmFile.open(fixture).sections;
-    expect([for (final s in sections) (s.begin, s.end, s.dataType)],
-        [for (final s in local) (s.begin, s.end, s.dataType)]);
+    expect(
+      [for (final s in sections) (s.begin, s.end, s.dataType)],
+      [for (final s in local) (s.begin, s.end, s.dataType)],
+    );
     expect(() => LitertLmFile.headerEnd(Uint8List(32)), throwsFormatException);
   });
 }

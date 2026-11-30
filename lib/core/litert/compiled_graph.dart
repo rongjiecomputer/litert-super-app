@@ -115,6 +115,7 @@ class CompiledGraph {
   final Handle _options;
   final Handle _compiled;
   final List<_SignatureInfo> _signatures;
+
   /// The config actually used (FP16 may have been downgraded).
   final GraphConfig config;
 
@@ -697,8 +698,7 @@ class GraphSignature {
 
   /// Declares output→input pairs that carry state from one [invoke] to the
   /// next (a KV cache); see [pipeTo].
-  void bindState(List<(String out, String input)> pairs) =>
-      _link(this, pairs);
+  void bindState(List<(String out, String input)> pairs) => _link(this, pairs);
 
   /// After every [invoke], hands the named outputs to the same-named inputs
   /// of [next] (e.g. the prefill KV cache to the decode graph).
@@ -746,7 +746,9 @@ class GraphSignature {
         _inArr![_inputs.indexOf(a)] = a._buffer!;
         next._inArr![next._inputs.indexOf(b)] = b._buffer!;
       } else {
-        b.data.asTypedList(b.spec.bytes).setAll(0, a.data.asTypedList(a.spec.bytes));
+        b.data
+            .asTypedList(b.spec.bytes)
+            .setAll(0, a.data.asTypedList(a.spec.bytes));
       }
     }
   }
@@ -800,7 +802,9 @@ class GraphSignature {
         to._inArr![ii] = i._buffer!;
         _outArr![oi] = o._buffer!;
       } else {
-        i.data.asTypedList(i.spec.bytes).setAll(0, o.data.asTypedList(o.spec.bytes));
+        i.data
+            .asTypedList(i.spec.bytes)
+            .setAll(0, o.data.asTypedList(o.spec.bytes));
       }
     }
   }

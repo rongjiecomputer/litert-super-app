@@ -128,7 +128,8 @@ class TtsController extends ChangeNotifier {
   ModelSpec get spec => specFor(engine);
   bool get modelReady => models.isReady(spec);
 
-  String get voiceId => engine == TtsEngineKind.kokoro ? kokoroVoice : qwenVoice;
+  String get voiceId =>
+      engine == TtsEngineKind.kokoro ? kokoroVoice : qwenVoice;
 
   // ---- loaded engine -----------------------------------------------------------
   TtsEngineKind? loadedEngine;
@@ -151,7 +152,8 @@ class TtsController extends ChangeNotifier {
           };
     return [
       ...base,
-      if (engine == TtsEngineKind.qwen3) for (final c in customVoices) c.voice,
+      if (engine == TtsEngineKind.qwen3)
+        for (final c in customVoices) c.voice,
     ];
   }
 
@@ -165,8 +167,10 @@ class TtsController extends ChangeNotifier {
   // ---- voice cloning --------------------------------------------------------
   PcmAudio? reference;
   String? referenceName;
-  bool get hasSpeakerEncoder =>
-      models.hasFile(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.speakerEncoderFile);
+  bool get hasSpeakerEncoder => models.hasFile(
+    ModelCatalog.qwen3Tts06b,
+    Qwen3TtsEngine.speakerEncoderFile,
+  );
   bool get hasCodecEncoder =>
       models.hasFile(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.codecEncoderFile);
 
@@ -233,8 +237,11 @@ class TtsController extends ChangeNotifier {
 
   // ---- engine lifecycle ------------------------------------------------------
 
-  Future<WorkerClient> _ensureClient() async => _client ??=
-      (await InferenceWorker.shared()).client('Text to speech', onEvicted: _evicted);
+  Future<WorkerClient> _ensureClient() async =>
+      _client ??= (await InferenceWorker.shared()).client(
+        'Text to speech',
+        onEvicted: _evicted,
+      );
 
   /// Another use case loaded its model, which freed ours.
   void _evicted(WorkerClient by) {
@@ -255,7 +262,11 @@ class TtsController extends ChangeNotifier {
     _notify();
     try {
       final r = await c.load(
-        LoadTtsEngineTask(kind, models.paths.modelDir(specFor(kind).id), requested),
+        LoadTtsEngineTask(
+          kind,
+          models.paths.modelDir(specFor(kind).id),
+          requested,
+        ),
       );
       loadInfo = r.info;
       _engineVoices = r.voices;
@@ -308,7 +319,9 @@ class TtsController extends ChangeNotifier {
           : null;
       final req = TtsRequest(
         text: input,
-        voiceId: kind == TtsEngineKind.kokoro ? kokoroVoice : Qwen3TtsEngine.demoVoice.id,
+        voiceId: kind == TtsEngineKind.kokoro
+            ? kokoroVoice
+            : Qwen3TtsEngine.demoVoice.id,
         language: language,
         speed: speed,
         temperature: temperature,
@@ -333,7 +346,8 @@ class TtsController extends ChangeNotifier {
             if (m is TtsAudioChunk) {
               player.add(m.materialize());
               generatedSeconds = player.seconds;
-              status = 'Generated ${generatedSeconds.toStringAsFixed(1)} s of audio '
+              status =
+                  'Generated ${generatedSeconds.toStringAsFixed(1)} s of audio '
                   'in ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s…';
               _notify();
             }
@@ -345,7 +359,8 @@ class TtsController extends ChangeNotifier {
       } finally {
         player.end();
         final (before, peak, _) = _rss.stop();
-        final s = stats ??
+        final s =
+            stats ??
             TtsStats(
               samples: (player.seconds * 24000).round(),
               sampleRate: 24000,
@@ -359,7 +374,8 @@ class TtsController extends ChangeNotifier {
             TtsRun(
               at: DateTime.now(),
               engine: kind,
-              voice: custom?.name ??
+              voice:
+                  custom?.name ??
                   voices.where((v) => v.id == req.voiceId).firstOrNull?.label ??
                   req.voiceId,
               text: input,
@@ -374,7 +390,8 @@ class TtsController extends ChangeNotifier {
           );
         }
       }
-      status = 'Done: ${stats!.audioSeconds.toStringAsFixed(1)} s of audio in '
+      status =
+          'Done: ${stats!.audioSeconds.toStringAsFixed(1)} s of audio in '
           '${formatMs(stats.totalMs)} (RTF ${stats.rtf.toStringAsFixed(2)})';
     });
   }
@@ -404,7 +421,8 @@ class TtsController extends ChangeNotifier {
       } else {
         audio = await _ffmpegDecode(path);
       }
-      if (audio.seconds < 1) throw const FormatException('Reference is shorter than 1 s');
+      if (audio.seconds < 1)
+        throw const FormatException('Reference is shorter than 1 s');
       reference = audio;
       referenceName = p.basename(path);
     } catch (e) {
@@ -416,7 +434,9 @@ class TtsController extends ChangeNotifier {
   Future<PcmAudio> _ffmpegDecode(String path) async {
     final ff = await FfmpegTools.locate(override: settings.ffmpegPath);
     if (ff == null) {
-      throw StateError('Only WAV can be read without ffmpeg (set it in Settings)');
+      throw StateError(
+        'Only WAV can be read without ffmpeg (set it in Settings)',
+      );
     }
     final (pcm, rate) = await ff.decodeAudio(path);
     return PcmAudio(pcm, rate);
@@ -461,7 +481,11 @@ class TtsController extends ChangeNotifier {
     // generated audio the main player keeps for replay and saving.
     await player.stop();
     await refPlayer.begin();
-    refPlayer.add(r.sampleRate == 24000 ? r.samples : resample(r.samples, r.sampleRate, 24000));
+    refPlayer.add(
+      r.sampleRate == 24000
+          ? r.samples
+          : resample(r.samples, r.sampleRate, 24000),
+    );
     refPlayer.end();
   }
 
@@ -509,10 +533,14 @@ class TtsController extends ChangeNotifier {
         );
       }
       if (!hasSpeakerEncoder) {
-        throw StateError('speaker_encoder.tflite is missing (see the export tool)');
+        throw StateError(
+          'speaker_encoder.tflite is missing (see the export tool)',
+        );
       }
       if (transcript.isNotEmpty && !hasCodecEncoder) {
-        throw StateError('codec_encoder.tflite is missing (see the export tool)');
+        throw StateError(
+          'codec_encoder.tflite is missing (see the export tool)',
+        );
       }
       final sw = Stopwatch()..start();
       IclReference? icl;
@@ -522,7 +550,10 @@ class TtsController extends ChangeNotifier {
         _notify();
         final codes = await _client!.run(
           EncodeReferenceTask(
-            models.fileOf(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.codecEncoderFile),
+            models.fileOf(
+              ModelCatalog.qwen3Tts06b,
+              Qwen3TtsEngine.codecEncoderFile,
+            ),
             options,
             r.samples,
             r.sampleRate,
@@ -534,7 +565,10 @@ class TtsController extends ChangeNotifier {
       _notify();
       final xv = await _client!.run(
         CloneVoiceTask(
-          models.fileOf(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.speakerEncoderFile),
+          models.fileOf(
+            ModelCatalog.qwen3Tts06b,
+            Qwen3TtsEngine.speakerEncoderFile,
+          ),
           options,
           r.samples,
           r.sampleRate,
@@ -584,7 +618,12 @@ class TtsController extends ChangeNotifier {
             ? IclReference.tryParse(sidecar.readAsStringSync())
             : null;
         customVoices.add(
-          CustomVoice(p.basenameWithoutExtension(f.path), f.path, a.data, icl: icl),
+          CustomVoice(
+            p.basenameWithoutExtension(f.path),
+            f.path,
+            a.data,
+            icl: icl,
+          ),
         );
       } catch (_) {
         // Skip unreadable files.

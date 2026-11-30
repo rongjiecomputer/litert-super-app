@@ -39,13 +39,13 @@ class MetricsPanel extends StatelessWidget {
         if (runSection != null)
           runSection!
         else
-        SectionCard(
-          title: 'Inference cost (last run)',
-          icon: Icons.speed,
-          child: lastRun == null
-              ? const _Empty('Run a task to see timings and memory.')
-              : _RunSection(lastRun!, unitLabel),
-        ),
+          SectionCard(
+            title: 'Inference cost (last run)',
+            icon: Icons.speed,
+            child: lastRun == null
+                ? const _Empty('Run a task to see timings and memory.')
+                : _RunSection(lastRun!, unitLabel),
+          ),
         if (runSection == null && history.isNotEmpty) ...[
           const SizedBox(height: 12),
           SectionCard(

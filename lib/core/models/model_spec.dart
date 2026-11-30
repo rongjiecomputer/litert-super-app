@@ -3,7 +3,12 @@ enum TensorLayout { nhwc, nchw }
 
 /// One file of a multi-file model, stored at `models/<id>/<relPath>`.
 class ModelFile {
-  const ModelFile(this.relPath, this.url, this.approxBytes, {this.optional = false});
+  const ModelFile(
+    this.relPath,
+    this.url,
+    this.approxBytes, {
+    this.optional = false,
+  });
 
   /// Path relative to the model folder (may contain `/`).
   final String relPath;
@@ -40,7 +45,12 @@ class BundleEntry {
 /// A `.litertlm` bundle that is downloaded once and split into plain files
 /// (what `litert-lm unpack` does). The bundle itself is not kept.
 class ModelBundle {
-  const ModelBundle(this.url, this.approxBytes, this.entries, {this.ranged = false});
+  const ModelBundle(
+    this.url,
+    this.approxBytes,
+    this.entries, {
+    this.ranged = false,
+  });
 
   final String url;
 
@@ -87,6 +97,7 @@ class ModelSpec {
 
   /// Hugging Face repository, e.g. `litert-community/real-esrgan-x4v3-litert`.
   final String hfRepo;
+
   /// Primary file, downloaded from [hfRepo].
   final String fileName;
 
@@ -112,6 +123,7 @@ class ModelSpec {
   Uri get downloadUrl => Uri.parse(
     'https://huggingface.co/$hfRepo/resolve/main/${hfPath ?? fileName}',
   );
+
   /// Every file of the model, primary first.
   List<ModelFile> get files => [
     if (bundle case final b?)
@@ -133,9 +145,8 @@ class ModelSpec {
   List<ModelFile> get requiredFiles =>
       files.where((f) => !f.optional).toList(growable: false);
 
-  int get _extraBytes => extraFiles
-      .where((f) => !f.optional)
-      .fold(0, (a, f) => a + f.approxBytes);
+  int get _extraBytes =>
+      extraFiles.where((f) => !f.optional).fold(0, (a, f) => a + f.approxBytes);
 
   Uri get pageUrl => Uri.parse('https://huggingface.co/$hfRepo');
 

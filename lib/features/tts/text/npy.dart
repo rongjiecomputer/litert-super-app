@@ -11,7 +11,8 @@ class NpyArray {
   final List<int> shape;
   final Float32List data;
 
-  int get rowLength => shape.length <= 1 ? 1 : shape.skip(1).fold(1, (a, b) => a * b);
+  int get rowLength =>
+      shape.length <= 1 ? 1 : shape.skip(1).fold(1, (a, b) => a * b);
 
   /// View of row [i] along the first axis (no copy).
   Float32List row(int i) =>
@@ -34,7 +35,9 @@ class NpyArray {
       final name = e.name.endsWith('.npy')
           ? e.name.substring(0, e.name.length - 4)
           : e.name;
-      out[name] = parse(Uint8List.sublistView(bytes, e.offset, e.offset + e.size));
+      out[name] = parse(
+        Uint8List.sublistView(bytes, e.offset, e.offset + e.size),
+      );
     }
     return out;
   }
@@ -113,7 +116,9 @@ class NpyHeader {
     final fortran = RegExp(r"'fortran_order':\s*(True|False)")
         .firstMatch(header)
         ?.group(1);
-    final shapeStr = RegExp(r"'shape':\s*\(([^)]*)\)").firstMatch(header)?.group(1);
+    final shapeStr = RegExp(r"'shape':\s*\(([^)]*)\)")
+        .firstMatch(header)
+        ?.group(1);
     if (descr == null || shapeStr == null) {
       throw FormatException('Bad npy header: $header');
     }
@@ -298,7 +303,9 @@ List<_ZipEntry> _zipEntries(Uint8List bytes) {
 
 /// Encodes a little-endian float32 C-order `.npy` (format 1.0).
 Uint8List encodeNpyF32(Float32List data, List<int> shape) {
-  final shapeStr = shape.length == 1 ? '(${shape[0]},)' : '(${shape.join(', ')})';
+  final shapeStr = shape.length == 1
+      ? '(${shape[0]},)'
+      : '(${shape.join(', ')})';
   var header = "{'descr': '<f4', 'fortran_order': False, 'shape': $shapeStr, }";
   // Pad so the data starts on a 64-byte boundary (header ends with \n).
   final unpadded = 10 + header.length + 1;

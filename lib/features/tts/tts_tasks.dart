@@ -100,7 +100,12 @@ class SynthesizeTask extends WorkerTask<TtsStats> {
 /// with the exported codec encoder, for in-context voice cloning. Like
 /// [CloneVoiceTask] the encoder graph lives only for the call.
 class EncodeReferenceTask extends WorkerTask<Int32List> {
-  const EncodeReferenceTask(this.encoderPath, this.options, this.audio, this.sampleRate);
+  const EncodeReferenceTask(
+    this.encoderPath,
+    this.options,
+    this.audio,
+    this.sampleRate,
+  );
 
   final String encoderPath;
   final InferenceOptions options;
@@ -126,7 +131,12 @@ class EncodeReferenceTask extends WorkerTask<Int32List> {
 /// exported speaker encoder. Runs next to the TTS engine (the encoder is
 /// small and loaded per call).
 class CloneVoiceTask extends WorkerTask<Float32List> {
-  const CloneVoiceTask(this.encoderPath, this.options, this.audio, this.sampleRate);
+  const CloneVoiceTask(
+    this.encoderPath,
+    this.options,
+    this.audio,
+    this.sampleRate,
+  );
 
   final String encoderPath;
   final InferenceOptions options;

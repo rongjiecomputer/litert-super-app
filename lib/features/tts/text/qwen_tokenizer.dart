@@ -14,12 +14,11 @@ class QwenTokenizer {
   final Map<String, int> _ranks;
   final Map<String, int> _added;
   final Map<String, List<int>> _cache = {};
-  late final RegExp _addedRe = RegExp(
-    _added.keys.map(RegExp.escape).join('|'),
-  );
+  late final RegExp _addedRe = RegExp(_added.keys.map(RegExp.escape).join('|'));
 
-  static QwenTokenizer fromFile(String path) =>
-      fromJson(jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>);
+  static QwenTokenizer fromFile(String path) => fromJson(
+    jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>,
+  );
 
   static QwenTokenizer fromJson(Map<String, dynamic> json) {
     final model = json['model'] as Map<String, dynamic>;

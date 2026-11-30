@@ -40,14 +40,16 @@ void main() {
   });
 
   test('mel spectrogram matches the librosa/torch reference', () {
-    final g = jsonDecode(File(golden('qwen_mel.json')).readAsStringSync())
-        as Map<String, dynamic>;
+    final g = jsonDecode(
+      File(golden('qwen_mel.json')).readAsStringSync(),
+    ) as Map<String, dynamic>;
     const sr = 24000;
     final n = (g['signal'] as Map)['n'] as int;
     final y = Float32List(n);
     for (var i = 0; i < n; i++) {
       final t = i / sr;
-      y[i] = 0.5 * math.sin(2 * math.pi * (200 + 1800 * t) * t) +
+      y[i] =
+          0.5 * math.sin(2 * math.pi * (200 + 1800 * t) * t) +
           0.1 * math.sin(2 * math.pi * 3000 * t);
     }
     final mel = MelSpectrogram();
@@ -98,7 +100,8 @@ void main() {
     }
 
     final tone = Float32List.fromList([
-      for (var i = 0; i < 24000; i++) 0.5 * math.sin(2 * math.pi * 220 * i / 24000),
+      for (var i = 0; i < 24000; i++)
+        0.5 * math.sin(2 * math.pi * 220 * i / 24000),
     ]);
 
     test('rate 1 returns the input', () {
@@ -156,7 +159,10 @@ void main() {
     });
 
     test('sliceAudio copies and clamps the range', () {
-      final a = PcmAudio(Float32List.fromList(List.generate(100, (i) => i / 100)), 10);
+      final a = PcmAudio(
+        Float32List.fromList(List.generate(100, (i) => i / 100)),
+        10,
+      );
       final s = sliceAudio(a, 2, 4);
       expect(s.samples.length, 20);
       expect(s.samples.first, closeTo(0.2, 1e-6));
@@ -195,15 +201,11 @@ void main() {
     });
 
     final npz = modelFile('qwen3-tts-0.6b', 'tables/text_projection_fp32.npz');
-    test(
-      'reads the Qwen3-TTS projection npz',
-      () {
-        final m = NpyArray.readNpz(npz!);
-        expect(m['w1']!.shape, [2048, 2048]);
-        expect(m['b2']!.shape, [1024]);
-      },
-      skip: npz == null ? 'Qwen3-TTS not downloaded' : false,
-    );
+    test('reads the Qwen3-TTS projection npz', () {
+      final m = NpyArray.readNpz(npz!);
+      expect(m['w1']!.shape, [2048, 2048]);
+      expect(m['b2']!.shape, [1024]);
+    }, skip: npz == null ? 'Qwen3-TTS not downloaded' : false);
   });
 
   group('sampling', () {
@@ -217,14 +219,19 @@ void main() {
       final rng = math.Random(5);
       final seen = <int>{};
       for (var i = 0; i < 500; i++) {
-        seen.add(pickToken(logits, rng, greedy: false, topK: 2, temperature: 1));
+        seen.add(
+          pickToken(logits, rng, greedy: false, topK: 2, temperature: 1),
+        );
       }
       expect(seen, {1, 3});
     });
 
     test('offset/length select a sub-range', () {
       final l = Float32List.fromList([9, 9, 0, 5, 1]);
-      expect(pickToken(l, math.Random(1), greedy: true, offset: 2, length: 3), 1);
+      expect(
+        pickToken(l, math.Random(1), greedy: true, offset: 2, length: 3),
+        1,
+      );
     });
 
     test('repetition penalty follows HF semantics', () {

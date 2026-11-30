@@ -90,7 +90,8 @@ class KokoroEngine extends TtsEngine {
           f(vocoderFile),
           o.copyWith(accelerator: AcceleratorKind.cpu),
         );
-        note = 'GPU unavailable for the vocoder: ${e.toString().split('\n').first}';
+        note =
+            'GPU unavailable for the vocoder: ${e.toString().split('\n').first}';
       }
       graphs.add(vocoder);
       LiteRtGraph? g2p;
@@ -155,7 +156,9 @@ class KokoroEngine extends TtsEngine {
     };
     final gender = id.length > 1 && id[1] == 'm' ? 'Male' : 'Female';
     final name = id.contains('_') ? id.substring(id.indexOf('_') + 1) : id;
-    final label = name.isEmpty ? id : '${name[0].toUpperCase()}${name.substring(1)}';
+    final label = name.isEmpty
+        ? id
+        : '${name[0].toUpperCase()}${name.substring(1)}';
     return TtsVoice(id, label, group: '$accent · $gender');
   }
 
@@ -181,10 +184,13 @@ class KokoroEngine extends TtsEngine {
 
   Float32List _style(String voice, int phonemes) {
     final table = _styles[voice] ??= () {
-      final path = _voiceFiles[voice] ??
+      final path =
+          _voiceFiles[voice] ??
           (throw ArgumentError('Unknown Kokoro voice "$voice"'));
       final bytes = File(path).readAsBytesSync();
-      return Float32List.fromList(bytes.buffer.asFloat32List(0, bytes.length ~/ 4));
+      return Float32List.fromList(
+        bytes.buffer.asFloat32List(0, bytes.length ~/ 4),
+      );
     }();
     final rows = table.length ~/ styleDim;
     final i = (phonemes - 1).clamp(0, rows - 1);
@@ -323,7 +329,10 @@ class KokoroEngine extends TtsEngine {
         // Too many frames for the graph: split at a word boundary.
         final mid = tokens.lastIndexOf(_vocab[' ']!, tokens.length ~/ 2 + 8);
         final cut = mid > 0 ? mid : tokens.length ~/ 2;
-        queue.insertAll(0, [tokens.sublist(0, cut), tokens.sublist(cut + (mid > 0 ? 1 : 0))]);
+        queue.insertAll(0, [
+          tokens.sublist(0, cut),
+          tokens.sublist(cut + (mid > 0 ? 1 : 0)),
+        ]);
         continue;
       }
       if ((speed - 1).abs() > 1e-3) {
@@ -374,7 +383,9 @@ class KokoroEngine extends TtsEngine {
     _voc.inF('acoustic_features').setAll(0, _ac.outF('acoustic_features'));
     _voc.inF('energy_contour').setAll(0, _ac.outF('energy_contour'));
     _voc.inF('pitch_contour').setAll(0, _ac.outF('pitch_contour'));
-    _voc.inF('speaker_style').setAll(0, Float32List.sublistView(style, 0, halfDim));
+    _voc
+        .inF('speaker_style')
+        .setAll(0, Float32List.sublistView(style, 0, halfDim));
     _voc.input('speech_frame_length').asInt32View()[0] = frames;
     _voc.invoke();
     stages['vocoder'] = stages['vocoder']! + lap();
@@ -382,7 +393,12 @@ class KokoroEngine extends TtsEngine {
     final mag = _voc.outF('magnitude_spectrogram');
     final phase = _voc.outF('phase_spectrogram');
     final stftFrames = mag.length ~/ KokoroDsp.bins;
-    final pcm = KokoroDsp.istft(mag, phase, stftFrames, frames * KokoroDsp.samplesPerFrame);
+    final pcm = KokoroDsp.istft(
+      mag,
+      phase,
+      stftFrames,
+      frames * KokoroDsp.samplesPerFrame,
+    );
     stages['istft'] = stages['istft']! + lap();
     return pcm;
   }

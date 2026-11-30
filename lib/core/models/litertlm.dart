@@ -65,7 +65,8 @@ class LitertLmFile {
       throw FormatException('Unsupported .litertlm version $major');
     }
     final end = bd.getUint64(24, Endian.little);
-    if (end < prefixBytes) throw const FormatException('Invalid .litertlm header size');
+    if (end < prefixBytes)
+      throw const FormatException('Invalid .litertlm header size');
     return end;
   }
 
@@ -80,7 +81,10 @@ class LitertLmFile {
       if (end > raf.lengthSync()) {
         throw FormatException('Invalid .litertlm header size', path);
       }
-      return LitertLmFile._(path, _parseHeader(raf.readSync(end - prefixBytes)));
+      return LitertLmFile._(
+        path,
+        _parseHeader(raf.readSync(end - prefixBytes)),
+      );
     } finally {
       raf.closeSync();
     }
@@ -108,7 +112,8 @@ class LitertLmFile {
       var left = section.length;
       while (left > 0) {
         final chunk = src.readSync(left < (1 << 20) ? left : (1 << 20));
-        if (chunk.isEmpty) throw FileSystemException('Truncated .litertlm', path);
+        if (chunk.isEmpty)
+          throw FileSystemException('Truncated .litertlm', path);
         dst.writeFromSync(chunk);
         left -= chunk.length;
       }
@@ -164,7 +169,10 @@ void unpackLitertLm(
   for (final (target, dataType, key, value) in jobs) {
     final section = file.find(dataType, key, value);
     if (section == null) {
-      throw FormatException('No section with $key=$value in the bundle', bundlePath);
+      throw FormatException(
+        'No section with $key=$value in the bundle',
+        bundlePath,
+      );
     }
     file.extract(section, target);
   }
@@ -226,6 +234,8 @@ class _Table {
     if (f < 0) return const [];
     final v = _indirect(f);
     final n = _b.getUint32(v, Endian.little);
-    return [for (var k = 0; k < n; k++) _Table(_b, _data, _indirect(v + 4 + 4 * k))];
+    return [
+      for (var k = 0; k < n; k++) _Table(_b, _data, _indirect(v + 4 + 4 * k)),
+    ];
   }
 }

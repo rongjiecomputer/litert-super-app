@@ -8,11 +8,7 @@ import 'fft.dart';
 /// [rate] > 1 speeds the audio up (shorter output), < 1 slows it down. The
 /// LiteRT-LM Kokoro graphs have no speed input, so the speaking rate is
 /// applied to the synthesized speech instead.
-Float32List timeStretch(
-  Float32List x,
-  double rate, {
-  int sampleRate = 24000,
-}) {
+Float32List timeStretch(Float32List x, double rate, {int sampleRate = 24000}) {
   if ((rate - 1).abs() < 1e-3 || x.length < 64) return x;
   // 25 ms frames at 50% overlap (periodic Hann sums to one), searching
   // ±10 ms around the nominal input position for the best-matching splice.

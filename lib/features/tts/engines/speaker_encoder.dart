@@ -52,7 +52,10 @@ class SpeakerEncoder {
     final frames = mel.length ~/ melBins;
     if (frames == 0) throw ArgumentError('Reference audio is empty');
 
-    final t = _buckets.lastWhere((b) => b <= frames, orElse: () => _buckets.first);
+    final t = _buckets.lastWhere(
+      (b) => b <= frames,
+      orElse: () => _buckets.first,
+    );
     final windows = <int>[]; // start frames
     if (frames <= t) {
       windows.add(0);

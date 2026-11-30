@@ -28,7 +28,8 @@ class IclReference {
       final codes = Int32List.fromList([
         for (final c in j['codes'] as List) c as int,
       ]);
-      if (text.isEmpty || codes.isEmpty || codes.length % groups != 0) return null;
+      if (text.isEmpty || codes.isEmpty || codes.length % groups != 0)
+        return null;
       return IclReference(text, codes);
     } on Object {
       return null;

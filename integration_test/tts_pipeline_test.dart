@@ -26,9 +26,13 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 
 const outDirDefine = String.fromEnvironment('OUT_DIR');
-const enginesDefine = String.fromEnvironment('TTS_ENGINES', defaultValue: 'kokoro,qwen3');
+const enginesDefine = String.fromEnvironment(
+  'TTS_ENGINES',
+  defaultValue: 'kokoro,qwen3',
+);
 
-String get outDir => outDirDefine.isNotEmpty ? outDirDefine : Directory.systemTemp.path;
+String get outDir =>
+    outDirDefine.isNotEmpty ? outDirDefine : Directory.systemTemp.path;
 
 double rms(Float32List x) {
   var s = 0.0;
@@ -56,11 +60,18 @@ void main() {
   });
   tearDownAll(() => worker.dispose());
 
-  Future<Float32List> synth(TtsEngineKind kind, String dir, TtsRequest req, String name) async {
+  Future<Float32List> synth(
+    TtsEngineKind kind,
+    String dir,
+    TtsRequest req,
+    String name,
+  ) async {
     final load = await worker.run(LoadTtsEngineTask(kind, dir, options));
     // ignore: avoid_print
-    print('[$name] load ${load.info.loadMs.round()} ms, warm-up '
-        '${load.info.warmupMs.round()} ms, ${load.voices.length} voices');
+    print(
+      '[$name] load ${load.info.loadMs.round()} ms, warm-up '
+      '${load.info.warmupMs.round()} ms, ${load.voices.length} voices',
+    );
     final chunks = <Float32List>[];
     final stats = await worker.run(
       SynthesizeTask(req),
@@ -75,10 +86,12 @@ void main() {
       o += c.length;
     }
     // ignore: avoid_print
-    print('[$name] ${stats.audioSeconds.toStringAsFixed(2)} s audio in '
-        '${(stats.totalMs / 1000).toStringAsFixed(1)} s (RTF ${stats.rtf.toStringAsFixed(2)}), '
-        'first audio ${(stats.firstAudioMs / 1000).toStringAsFixed(1)} s, '
-        '${stats.units} ${stats.unitLabel}s, stages ${stats.stagesMs.map((k, v) => MapEntry(k, v.round()))}');
+    print(
+      '[$name] ${stats.audioSeconds.toStringAsFixed(2)} s audio in '
+      '${(stats.totalMs / 1000).toStringAsFixed(1)} s (RTF ${stats.rtf.toStringAsFixed(2)}), '
+      'first audio ${(stats.firstAudioMs / 1000).toStringAsFixed(1)} s, '
+      '${stats.units} ${stats.unitLabel}s, stages ${stats.stagesMs.map((k, v) => MapEntry(k, v.round()))}',
+    );
     Directory(outDir).createSync(recursive: true);
     File(p.join(outDir, '$name.wav')).writeAsBytesSync(encodeWav16(all, 24000));
     expect(all.length, stats.samples);
@@ -94,7 +107,8 @@ void main() {
       markTestSkipped('Kokoro not downloaded');
       return;
     }
-    const text = 'Hello world! This is a test of Kokoro, running on LiteRT. '
+    const text =
+        'Hello world! This is a test of Kokoro, running on LiteRT. '
         'It costs \$5.99 and was released in 2025.';
     final pcm = await synth(
       TtsEngineKind.kokoro,
@@ -129,7 +143,9 @@ void main() {
 
   test('Speaker encoder matches the PyTorch fixture', () async {
     final enc = p.join(qwenDir(), 'speaker_encoder.tflite');
-    final fixture = File(p.join('test', 'goldens', 'tts', 'speaker_encoder_fixture.json'));
+    final fixture = File(
+      p.join('test', 'goldens', 'tts', 'speaker_encoder_fixture.json'),
+    );
     if (!File(enc).existsSync() || !fixture.existsSync()) {
       markTestSkipped('speaker_encoder.tflite or fixture missing');
       return;
@@ -150,7 +166,12 @@ void main() {
     // Encode exactly the fixture's frames (crop the audio accordingly).
     final samples = (frames - 1) * 256 + 256;
     final xv = await worker.run(
-      CloneVoiceTask(enc, options, Float32List.sublistView(y, 0, samples), 24000),
+      CloneVoiceTask(
+        enc,
+        options,
+        Float32List.sublistView(y, 0, samples),
+        24000,
+      ),
     );
     var dot = 0.0, na = 0.0, nb = 0.0;
     for (var i = 0; i < expected.length; i++) {
@@ -168,8 +189,12 @@ void main() {
     final enc = p.join(qwenDir(), 'speaker_encoder.tflite');
     final demoWav = File(p.join(outDir, 'qwen3_demo.wav'));
     final kokoroWav = File(p.join(outDir, 'kokoro_af_heart.wav'));
-    if (!File(enc).existsSync() || !demoWav.existsSync() || !kokoroWav.existsSync()) {
-      markTestSkipped('needs speaker_encoder.tflite and the WAVs from the engine tests');
+    if (!File(enc).existsSync() ||
+        !demoWav.existsSync() ||
+        !kokoroWav.existsSync()) {
+      markTestSkipped(
+        'needs speaker_encoder.tflite and the WAVs from the engine tests',
+      );
       return;
     }
     Future<Float32List> clone(File wav) {
@@ -177,15 +202,20 @@ void main() {
       return worker.run(CloneVoiceTask(enc, options, a.samples, a.sampleRate));
     }
 
-    final demo = NpyArray.readFile(p.join(qwenDir(), 'voices', 'demo_speaker.npy')).data;
+    final demo = NpyArray.readFile(
+      p.join(qwenDir(), 'voices', 'demo_speaker.npy'),
+    ).data;
     final fromDemo = await clone(demoWav);
     final fromKokoro = await clone(kokoroWav);
     final cDemo = cosine(fromDemo, demo), cOther = cosine(fromKokoro, demo);
-    final dDemo = relDistance(fromDemo, demo), dOther = relDistance(fromKokoro, demo);
+    final dDemo = relDistance(fromDemo, demo),
+        dOther = relDistance(fromKokoro, demo);
     // ignore: avoid_print
-    print('[clone] demo audio vs demo x-vector: cos ${cDemo.toStringAsFixed(3)}, '
-        'rel. dist ${dDemo.toStringAsFixed(3)}; kokoro audio vs demo: cos '
-        '${cOther.toStringAsFixed(3)}, rel. dist ${dOther.toStringAsFixed(3)}');
+    print(
+      '[clone] demo audio vs demo x-vector: cos ${cDemo.toStringAsFixed(3)}, '
+      'rel. dist ${dDemo.toStringAsFixed(3)}; kokoro audio vs demo: cos '
+      '${cOther.toStringAsFixed(3)}, rel. dist ${dOther.toStringAsFixed(3)}',
+    );
     // Speech generated with the demo voice maps back closer to its x-vector
     // than a different speaker does (raw x-vector cosines are all high).
     expect(cDemo, greaterThan(cOther));
@@ -208,7 +238,9 @@ void main() {
 
   test('Codec encoder matches the reference codes', () async {
     final enc = p.join(qwenDir(), 'codec_encoder.tflite');
-    final fixture = File(p.join('test', 'goldens', 'tts', 'codec_encoder_fixture.json'));
+    final fixture = File(
+      p.join('test', 'goldens', 'tts', 'codec_encoder_fixture.json'),
+    );
     if (!File(enc).existsSync() || !fixture.existsSync()) {
       markTestSkipped('codec_encoder.tflite or fixture missing');
       return;
@@ -226,7 +258,9 @@ void main() {
     }
     final agreement = same / codes.length;
     // ignore: avoid_print
-    print('[codec encoder] code agreement vs reference = ${agreement.toStringAsFixed(4)}');
+    print(
+      '[codec encoder] code agreement vs reference = ${agreement.toStringAsFixed(4)}',
+    );
     // Synthetic test tone: an exact-match requirement would be brittle
     // (float32 vs float64 signal generation flips a few near-tie codes).
     expect(agreement, greaterThan(0.9));
@@ -249,7 +283,9 @@ void main() {
     const refText = 'Hello, this is Qwen three speaking on device.';
     const target = 'The weather is lovely today, so we are going for a walk.';
     final ref = decodeWav(demoWav.readAsBytesSync());
-    final demo = NpyArray.readFile(p.join(qwenDir(), 'voices', 'demo_speaker.npy')).data;
+    final demo = NpyArray.readFile(
+      p.join(qwenDir(), 'voices', 'demo_speaker.npy'),
+    ).data;
     final codes = await worker.run(
       EncodeReferenceTask(codecEnc, options, ref.samples, ref.sampleRate),
     );
@@ -300,9 +336,11 @@ void main() {
     final cIcl = cosine(await embed(icl), demo);
     final cOther = cosine(await embed(kokoro.samples), demo);
     // ignore: avoid_print
-    print('[icl] speaker cosine vs demo: icl ${cIcl.toStringAsFixed(3)}, '
-        'kokoro ${cOther.toStringAsFixed(3)}; '
-        'x-vector only ${cosine(await embed(xvOnly), demo).toStringAsFixed(3)}');
+    print(
+      '[icl] speaker cosine vs demo: icl ${cIcl.toStringAsFixed(3)}, '
+      'kokoro ${cOther.toStringAsFixed(3)}; '
+      'x-vector only ${cosine(await embed(xvOnly), demo).toStringAsFixed(3)}',
+    );
     expect(cIcl, greaterThan(cOther));
   }, timeout: const Timeout(Duration(minutes: 30)));
 }

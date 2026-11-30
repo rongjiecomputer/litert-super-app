@@ -137,9 +137,12 @@ class ModelManager extends ChangeNotifier {
     _downloads[spec.id] = dl;
     final jobs = <_Fetch>[];
     for (final f in spec.requiredFiles) {
-      if (hasFile(spec, f.relPath) || spec.bundleEntry(f.relPath) != null) continue;
+      if (hasFile(spec, f.relPath) || spec.bundleEntry(f.relPath) != null)
+        continue;
       jobs.add(
-        _Fetch(f.uri, f.relPath.replaceAll('/', '_'), f.approxBytes, (part) async {
+        _Fetch(f.uri, f.relPath.replaceAll('/', '_'), f.approxBytes, (
+          part,
+        ) async {
           final target = File(fileOf(spec, f.relPath));
           target.parent.createSync(recursive: true);
           if (target.existsSync()) target.deleteSync();
@@ -167,13 +170,11 @@ class ModelManager extends ChangeNotifier {
       );
     }
     final rangedBundle = bundle != null && bundle.ranged && entries.isNotEmpty;
-    var total = jobs.fold<int>(0, (a, j) => a + j.approxBytes) +
+    var total =
+        jobs.fold<int>(0, (a, j) => a + j.approxBytes) +
         (rangedBundle ? entries.fold<int>(0, (a, e) => a + e.approxBytes) : 0);
     var done = 0;
-    _set(
-      spec,
-      ModelState(status: ModelStatus.downloading, total: total),
-    );
+    _set(spec, ModelState(status: ModelStatus.downloading, total: total));
     String? partPath;
     IOSink? sink;
     try {
@@ -188,18 +189,14 @@ class ModelManager extends ChangeNotifier {
             ),
           );
           jobs.add(
-            _Fetch(
-              bundle.uri,
-              e.relPath.replaceAll('/', '_'),
-              s.length,
-              (part) async {
-                final target = File(fileOf(spec, e.relPath));
-                target.parent.createSync(recursive: true);
-                if (target.existsSync()) target.deleteSync();
-                part.renameSync(target.path);
-              },
-              range: (s.begin, s.end),
-            ),
+            _Fetch(bundle.uri, e.relPath.replaceAll('/', '_'), s.length, (
+              part,
+            ) async {
+              final target = File(fileOf(spec, e.relPath));
+              target.parent.createSync(recursive: true);
+              if (target.existsSync()) target.deleteSync();
+              part.renameSync(target.path);
+            }, range: (s.begin, s.end)),
           );
         }
       }
@@ -292,8 +289,9 @@ class ModelManager extends ChangeNotifier {
       if (file.existsSync()) file.deleteSync();
     }
     if (root.existsSync()) {
-      final dirs = root.listSync(recursive: true).whereType<Directory>().toList()
-        ..sort((a, b) => b.path.length.compareTo(a.path.length));
+      final dirs =
+          root.listSync(recursive: true).whereType<Directory>().toList()
+            ..sort((a, b) => b.path.length.compareTo(a.path.length));
       for (final d in [...dirs, root]) {
         if (d.existsSync() && d.listSync().isEmpty) d.deleteSync();
       }
@@ -309,7 +307,10 @@ class ModelManager extends ChangeNotifier {
 
 /// Reads a remote `.litertlm`'s section table with two range requests (the
 /// fixed prefix, then the header).
-Future<List<LitertLmSection>> _remoteSections(http.Client client, Uri uri) async {
+Future<List<LitertLmSection>> _remoteSections(
+  http.Client client,
+  Uri uri,
+) async {
   Future<Uint8List> range(int begin, int end) async {
     final req = http.Request('GET', uri)
       ..headers['Range'] = 'bytes=$begin-${end - 1}';

@@ -51,7 +51,9 @@ void main() {
 
   test('IclReference sidecar round trip and rejection of bad data', () {
     final codes = Int32List.fromList(List.generate(32, (i) => i * 3));
-    final back = IclReference.tryParse(IclReference(' hello ', codes).toJson())!;
+    final back = IclReference.tryParse(
+      IclReference(' hello ', codes).toJson(),
+    )!;
     expect(back.text, 'hello');
     expect(back.codes, codes);
     expect(IclReference.tryParse('not json'), isNull);

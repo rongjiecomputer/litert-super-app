@@ -16,7 +16,10 @@ PcmAudio sliceAudio(PcmAudio a, double startSec, double endSec) {
   final n = a.samples.length;
   final s = (startSec * a.sampleRate).round().clamp(0, n);
   final e = (endSec * a.sampleRate).round().clamp(s, n);
-  return PcmAudio(Float32List.fromList(Float32List.sublistView(a.samples, s, e)), a.sampleRate);
+  return PcmAudio(
+    Float32List.fromList(Float32List.sublistView(a.samples, s, e)),
+    a.sampleRate,
+  );
 }
 
 /// Per-bin peak amplitude (0..1) for drawing a waveform of [bins] columns.
@@ -170,7 +173,11 @@ double _besselI0(double x) {
 }
 
 /// Trims leading/trailing silence below [thresholdDb] relative to peak.
-Float32List trimSilence(Float32List x, {double thresholdDb = -40, int sampleRate = 24000}) {
+Float32List trimSilence(
+  Float32List x, {
+  double thresholdDb = -40,
+  int sampleRate = 24000,
+}) {
   if (x.isEmpty) return x;
   var peak = 0.0;
   for (final v in x) {

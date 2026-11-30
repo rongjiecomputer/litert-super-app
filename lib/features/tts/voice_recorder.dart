@@ -54,12 +54,12 @@ class VoiceRecorder extends ChangeNotifier {
         elapsed = _clock.elapsed;
         notifyListeners();
       });
-      _amp = _rec
-          .onAmplitudeChanged(const Duration(milliseconds: 100))
-          .listen((a) {
-            level = math.pow(10, a.current.clamp(-60, 0) / 40).toDouble();
-            notifyListeners();
-          });
+      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((
+        a,
+      ) {
+        level = math.pow(10, a.current.clamp(-60, 0) / 40).toDouble();
+        notifyListeners();
+      });
       notifyListeners();
       return true;
     } catch (e) {

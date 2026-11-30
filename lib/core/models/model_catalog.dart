@@ -144,11 +144,31 @@ abstract final class ModelCatalog {
     ], ranged: true),
     extraFiles: const [
       ModelFile('tokenizer.json', '$_qwenHf/tokenizer.json', 11424262),
-      ModelFile('tables/codec_embedding_fp32.npy', '$_qwenHf/tables/codec_embedding_fp32.npy', 12583040),
-      ModelFile('tables/mtp_embeddings_fp16.npy', '$_qwenHf/tables/mtp_embeddings_fp16.npy', 62914688),
-      ModelFile('tables/text_embedding_fp16.npy', '$_qwenHf/tables/text_embedding_fp16.npy', 622329984),
-      ModelFile('tables/text_projection_fp32.npz', '$_qwenHf/tables/text_projection_fp32.npz', 25179078),
-      ModelFile('voices/demo_speaker.npy', '$_qwenHf/voices/demo_speaker.npy', 4224),
+      ModelFile(
+        'tables/codec_embedding_fp32.npy',
+        '$_qwenHf/tables/codec_embedding_fp32.npy',
+        12583040,
+      ),
+      ModelFile(
+        'tables/mtp_embeddings_fp16.npy',
+        '$_qwenHf/tables/mtp_embeddings_fp16.npy',
+        62914688,
+      ),
+      ModelFile(
+        'tables/text_embedding_fp16.npy',
+        '$_qwenHf/tables/text_embedding_fp16.npy',
+        622329984,
+      ),
+      ModelFile(
+        'tables/text_projection_fp32.npz',
+        '$_qwenHf/tables/text_projection_fp32.npz',
+        25179078,
+      ),
+      ModelFile(
+        'voices/demo_speaker.npy',
+        '$_qwenHf/voices/demo_speaker.npy',
+        4224,
+      ),
       // Built locally by tools/tts/export_qwen3_speaker_encoder.py.
       ModelFile('speaker_encoder.tflite', '', 0, optional: true),
       // Built locally by tools/tts/export_qwen3_codec_encoder.py; only needed

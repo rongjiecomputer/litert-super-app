@@ -60,13 +60,9 @@ class Qwen3TtsEngine extends TtsEngine {
     ];
     _mtpStep.bindState([for (final k in _mtpKv) (k, k)]);
     _mtpCache = _mtpStep.input('mask').shape.last;
-    _mtpHeads = [
-      for (var h = 0; h < codeGroups - 1; h++) _mtp.sig('head_$h'),
-    ];
+    _mtpHeads = [for (var h = 0; h < codeGroups - 1; h++) _mtp.sig('head_$h')];
     // Window signatures of the codec graph, smallest first.
-    _codecSigs = [
-      for (final w in _codecWindows) (w, _codec.sig('decode_$w')),
-    ];
+    _codecSigs = [for (final w in _codecWindows) (w, _codec.sig('decode_$w'))];
     _codecChunk = _codecWindows.last;
   }
 
@@ -162,7 +158,10 @@ class Qwen3TtsEngine extends TtsEngine {
         path,
         o.copyWith(accelerator: AcceleratorKind.cpu),
       );
-      return (graph, 'GPU unavailable for the $what: ${e.toString().split('\n').first}');
+      return (
+        graph,
+        'GPU unavailable for the $what: ${e.toString().split('\n').first}',
+      );
     }
   }
 
@@ -177,9 +176,17 @@ class Qwen3TtsEngine extends TtsEngine {
       // The MTP runs 16 tiny steps per frame; on a GPU each would be a
       // synchronous round trip, and its matmuls are small anyway, so a few
       // CPU threads are the sweet spot.
-      final mtp = LiteRtGraph.open(f(mtpFile), o, threads: math.min(4, o.cpuThreads));
+      final mtp = LiteRtGraph.open(
+        f(mtpFile),
+        o,
+        threads: math.min(4, o.cpuThreads),
+      );
       graphs.add(mtp);
-      final (codec, codecNote) = _openAccelerated(f(codecFile), o, 'codec decoder');
+      final (codec, codecNote) = _openAccelerated(
+        f(codecFile),
+        o,
+        'codec decoder',
+      );
       graphs.add(codec);
       final notes = [?talkerNote, ?codecNote];
       return Qwen3TtsEngine._(
@@ -338,7 +345,9 @@ class Qwen3TtsEngine extends TtsEngine {
         _add(j < codecPre.length - 2 ? _ttsPad : _ttsBos, codecPre[j]),
     ];
     if (icl != null) {
-      final refIds = _tok.encode('<|im_start|>assistant\n${icl.text}<|im_end|>\n');
+      final refIds = _tok.encode(
+        '<|im_start|>assistant\n${icl.text}<|im_end|>\n',
+      );
       final textEmb = [
         ..._embedText([
           ...refIds.sublist(3, refIds.length - 2),
@@ -354,7 +363,9 @@ class Qwen3TtsEngine extends TtsEngine {
       return ([...role, ...body, ...block], trailing);
     }
     final firstText = _add(_embedText([ids[3]]).first, codecPre.last);
-    final trailingIds = ids.length > 9 ? ids.sublist(4, ids.length - 5) : <int>[];
+    final trailingIds = ids.length > 9
+        ? ids.sublist(4, ids.length - 5)
+        : <int>[];
     final trailing = [..._embedText(trailingIds), _ttsEos];
     return ([...role, ...body, firstText], trailing);
   }
@@ -368,7 +379,9 @@ class Qwen3TtsEngine extends TtsEngine {
     const n = 32;
     final p = rows.length;
     if (p >= _cacheLen) {
-      throw StateError('Prompt of $p rows does not fit the $_cacheLen-row KV cache');
+      throw StateError(
+        'Prompt of $p rows does not fit the $_cacheLen-row KV cache',
+      );
     }
     final emb = _prefill.inF('embeddings');
     final mask = _prefill.inF('mask');
@@ -406,7 +419,10 @@ class Qwen3TtsEngine extends TtsEngine {
     _decode.invoke();
     final out = _decode.outF('logits');
     _logits.setAll(0, Float32List.sublistView(out, 0, codecVocab));
-    _hidden.setAll(0, Float32List.sublistView(out, codecVocab, codecVocab + hidden));
+    _hidden.setAll(
+      0,
+      Float32List.sublistView(out, codecVocab, codecVocab + hidden),
+    );
   }
 
   /// 16-step MTP inner loop for one frame → 15 residual codes.
@@ -500,7 +516,12 @@ class Qwen3TtsEngine extends TtsEngine {
     final total = Stopwatch()..start();
     double? firstAudio;
     var samples = 0, frameCount = 0;
-    final stages = <String, double>{'prefill': 0, 'talker': 0, 'mtp': 0, 'codec': 0};
+    final stages = <String, double>{
+      'prefill': 0,
+      'talker': 0,
+      'mtp': 0,
+      'codec': 0,
+    };
     final sw = Stopwatch();
     double lap() {
       final ms = sw.elapsedMicroseconds / 1000;
@@ -523,7 +544,12 @@ class Qwen3TtsEngine extends TtsEngine {
       sw
         ..reset()
         ..start();
-      final (prefill, trailing) = _buildPrompt(text, speaker, req.language, icl: icl);
+      final (prefill, trailing) = _buildPrompt(
+        text,
+        speaker,
+        req.language,
+        icl: icl,
+      );
       _runPrefill(prefill);
       var pos = prefill.length - 1;
       _runDecode(prefill.last, pos);
@@ -536,7 +562,11 @@ class Qwen3TtsEngine extends TtsEngine {
       final refFrames = icl?.frames ?? 0;
       final frames = <Int32List>[
         for (var f = 0; f < refFrames; f++)
-          Int32List.sublistView(icl!.codes, f * codeGroups, (f + 1) * codeGroups),
+          Int32List.sublistView(
+            icl!.codes,
+            f * codeGroups,
+            (f + 1) * codeGroups,
+          ),
       ];
       final history = <int>{};
       var emitted = refFrames;
@@ -554,7 +584,9 @@ class Qwen3TtsEngine extends TtsEngine {
           if (avail <= 0) return;
           final c = math.min(leftContext, emitted);
           final cap = _codecChunk - c;
-          final need = emitted == refFrames ? math.min(firstWindowFrames, cap) : cap;
+          final need = emitted == refFrames
+              ? math.min(firstWindowFrames, cap)
+              : cap;
           if (!last && avail < need) return;
           final end = math.min(emitted + cap, frames.length);
           lap();
@@ -570,7 +602,8 @@ class Qwen3TtsEngine extends TtsEngine {
         for (var i = 2048; i < codecVocab; i++) {
           if (i != codecEos) scores[i] = negInf;
         }
-        if (frames.length - refFrames < 2) scores[codecEos] = negInf; // min 2 frames
+        if (frames.length - refFrames < 2)
+          scores[codecEos] = negInf; // min 2 frames
         applyRepetitionPenalty(scores, history, 1.05);
         final cb0 = pickToken(
           scores,

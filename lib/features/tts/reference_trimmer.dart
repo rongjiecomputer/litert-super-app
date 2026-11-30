@@ -98,9 +98,15 @@ class _ReferenceTrimmerState extends State<ReferenceTrimmer> {
     setState(() {
       switch (_drag) {
         case _Drag.start:
-          _start = (_start + d).clamp(math.max(0.0, _end - _maxLen), _end - _minLen);
+          _start = (_start + d).clamp(
+            math.max(0.0, _end - _maxLen),
+            _end - _minLen,
+          );
         case _Drag.end:
-          _end = (_end + d).clamp(_start + _minLen, math.min(_total, _start + _maxLen));
+          _end = (_end + d).clamp(
+            _start + _minLen,
+            math.min(_total, _start + _maxLen),
+          );
         case _Drag.move:
           final len = _end - _start;
           _start = (_start + d).clamp(0.0, _total - len);
@@ -115,7 +121,9 @@ class _ReferenceTrimmerState extends State<ReferenceTrimmer> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final p = widget.controller.refPlayer;
-    final playhead = _playing ? _start + p.position.inMilliseconds / 1000 : null;
+    final playhead = _playing
+        ? _start + p.position.inMilliseconds / 1000
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -139,7 +147,9 @@ class _ReferenceTrimmerState extends State<ReferenceTrimmer> {
                     playFrac: playhead == null ? null : playhead / _total,
                     base: theme.colorScheme.outline,
                     accent: theme.colorScheme.primary,
-                    shade: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+                    shade: theme.colorScheme.surfaceContainerHighest.withValues(
+                      alpha: 0.7,
+                    ),
                   ),
                 ),
               ),
@@ -165,7 +175,10 @@ class _ReferenceTrimmerState extends State<ReferenceTrimmer> {
             ),
             TextButton(onPressed: widget.onCancel, child: const Text('Cancel')),
             const SizedBox(width: 8),
-            FilledButton(onPressed: () => widget.onApply(_start, _end), child: const Text('Apply')),
+            FilledButton(
+              onPressed: () => widget.onApply(_start, _end),
+              child: const Text('Apply'),
+            ),
           ],
         ),
       ],

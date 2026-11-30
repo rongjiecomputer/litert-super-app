@@ -61,14 +61,11 @@ void main() {
       await a.load(const _FakeLoad('a'));
       events.add('A uses ${await a.run(const _Work(20))}');
     });
-    final jobB = b.exclusive(
-      () async {
-        events.add('B starts');
-        await b.load(const _FakeLoad('b'));
-        events.add('B uses ${await b.run(const _Work(1))}');
-      },
-      onWait: (holder) => waitedFor = holder.label,
-    );
+    final jobB = b.exclusive(() async {
+      events.add('B starts');
+      await b.load(const _FakeLoad('b'));
+      events.add('B uses ${await b.run(const _Work(1))}');
+    }, onWait: (holder) => waitedFor = holder.label);
     await Future.wait([jobA, jobB]);
 
     expect(waitedFor, 'A');
