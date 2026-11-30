@@ -10,6 +10,31 @@ class PcmAudio {
   double get seconds => samples.length / sampleRate;
 }
 
+/// Copy of [a] between [startSec] and [endSec] (clamped to the clip). A copy,
+/// not a view, so the full-length source buffer can be freed afterwards.
+PcmAudio sliceAudio(PcmAudio a, double startSec, double endSec) {
+  final n = a.samples.length;
+  final s = (startSec * a.sampleRate).round().clamp(0, n);
+  final e = (endSec * a.sampleRate).round().clamp(s, n);
+  return PcmAudio(Float32List.fromList(Float32List.sublistView(a.samples, s, e)), a.sampleRate);
+}
+
+/// Per-bin peak amplitude (0..1) for drawing a waveform of [bins] columns.
+Float32List waveformPeaks(Float32List x, int bins) {
+  final out = Float32List(bins);
+  if (x.isEmpty || bins <= 0) return out;
+  for (var b = 0; b < bins; b++) {
+    final s = x.length * b ~/ bins;
+    final e = math.max(s + 1, x.length * (b + 1) ~/ bins).clamp(0, x.length);
+    var m = 0.0;
+    for (var i = s; i < e; i++) {
+      m = math.max(m, x[i].abs());
+    }
+    out[b] = math.min(m, 1.0);
+  }
+  return out;
+}
+
 /// Decodes a RIFF/WAVE file (PCM 8/16/24/32-bit int or 32/64-bit float,
 /// incl. WAVE_FORMAT_EXTENSIBLE), down-mixing to mono.
 PcmAudio decodeWav(Uint8List bytes) {

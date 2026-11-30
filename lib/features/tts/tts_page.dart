@@ -14,6 +14,7 @@ import '../../core/widgets/page_header.dart';
 import '../../core/widgets/section_card.dart';
 import 'engines/qwen3_tts_engine.dart';
 import 'engines/tts_engine.dart';
+import 'reference_trimmer.dart';
 import 'tts_controller.dart';
 
 const _audioTypes = XTypeGroup(
@@ -33,6 +34,7 @@ class _TtsPageState extends State<TtsPage> {
   late final TextEditingController _text;
   final _voiceName = TextEditingController();
   final _refText = TextEditingController();
+  bool _trimming = false;
 
   @override
   void initState() {
@@ -375,6 +377,8 @@ class _TtsPageState extends State<TtsPage> {
     final rec = c.recorder;
     final ref = c.reference;
     final transcript = _refText.text.trim().isNotEmpty;
+    final tooLong = c.referenceTooLong(hasTranscript: transcript);
+    final showTrimmer = ref != null && _trimming && !busy && !rec.recording;
     return SectionCard(
       title: 'Clone a voice',
       icon: Icons.content_copy_outlined,
@@ -417,7 +421,18 @@ class _TtsPageState extends State<TtsPage> {
                 border: Border.all(color: theme.colorScheme.outlineVariant),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Row(
+              child: showTrimmer
+                  ? ReferenceTrimmer(
+                      key: ObjectKey(ref),
+                      controller: c,
+                      audio: ref,
+                      onApply: (s, e) {
+                        c.applyReferenceTrim(s, e);
+                        setState(() => _trimming = false);
+                      },
+                      onCancel: () => setState(() => _trimming = false),
+                    )
+                  : Row(
                 children: [
                   Icon(
                     ref == null ? Icons.upload_file : Icons.audio_file,
@@ -451,6 +466,13 @@ class _TtsPageState extends State<TtsPage> {
                     color: rec.recording ? theme.colorScheme.error : null,
                   ),
                   IconButton(
+                    tooltip: 'Trim reference',
+                    onPressed: ref == null || busy || rec.recording
+                        ? null
+                        : () => setState(() => _trimming = true),
+                    icon: const Icon(Icons.content_cut),
+                  ),
+                  IconButton(
                     tooltip: 'Listen to reference',
                     onPressed: ref == null || busy || rec.recording ? null : c.previewReference,
                     icon: const Icon(Icons.hearing),
@@ -463,6 +485,37 @@ class _TtsPageState extends State<TtsPage> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(rec.error!, style: TextStyle(color: theme.colorScheme.error)),
+            ),
+          if (showTrimmer)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'The transcript must match only the part you keep.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (tooLong && !showTrimmer)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, size: 18, color: theme.colorScheme.error),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Reference is ${ref!.seconds.toStringAsFixed(1)} s; cloning with a '
+                      'transcript needs at most '
+                      '${TtsController.maxReferenceSeconds.toStringAsFixed(0)} s.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: busy ? null : () => setState(() => _trimming = true),
+                    icon: const Icon(Icons.content_cut, size: 18),
+                    label: const Text('Trim'),
+                  ),
+                ],
+              ),
             ),
           const SizedBox(height: 12),
           TextField(
@@ -498,6 +551,8 @@ class _TtsPageState extends State<TtsPage> {
                 onPressed: !busy &&
                         ref != null &&
                         c.hasSpeakerEncoder &&
+                        !tooLong &&
+                        !showTrimmer &&
                         (!transcript || c.hasCodecEncoder) &&
                         _voiceName.text.trim().isNotEmpty
                     ? () => c.cloneVoice(_voiceName.text, refText: _refText.text)

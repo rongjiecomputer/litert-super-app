@@ -154,6 +154,28 @@ void main() {
       final y = trimSilence(x);
       expect(y.length, inInclusiveRange(12000, 12480));
     });
+
+    test('sliceAudio copies and clamps the range', () {
+      final a = PcmAudio(Float32List.fromList(List.generate(100, (i) => i / 100)), 10);
+      final s = sliceAudio(a, 2, 4);
+      expect(s.samples.length, 20);
+      expect(s.samples.first, closeTo(0.2, 1e-6));
+      expect(s.sampleRate, 10);
+      expect(sliceAudio(a, 8, 99).samples.length, 20);
+      expect(sliceAudio(a, 12, 15).samples, isEmpty);
+    });
+
+    test('waveformPeaks takes per-bin maxima', () {
+      final x = Float32List(100)
+        ..[10] = -0.8
+        ..[60] = 0.5;
+      final p = waveformPeaks(x, 4);
+      expect(p.length, 4);
+      expect(p[0], closeTo(0.8, 1e-6));
+      expect(p[1], 0);
+      expect(p[2], closeTo(0.5, 1e-6));
+      expect(waveformPeaks(Float32List(0), 3), everyElement(0));
+    });
   });
 
   group('npy', () {

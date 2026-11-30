@@ -433,9 +433,30 @@ class TtsController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> previewReference() async {
+  /// Longest reference the codec encoder accepts (its largest `samples_<N>`
+  /// bucket); only transcript (in-context) cloning needs it, since the speaker
+  /// encoder crops or tiles long audio itself.
+  static const maxReferenceSeconds = 8.0;
+  static const minReferenceSeconds = 1.0;
+
+  /// True when the reference can't be used for transcript cloning as is.
+  /// The tolerance absorbs rounding from trims that land exactly on the limit.
+  bool referenceTooLong({required bool hasTranscript}) =>
+      hasTranscript && (reference?.seconds ?? 0) > maxReferenceSeconds + 0.01;
+
+  /// Replaces the reference by its [startSec]..[endSec] part.
+  void applyReferenceTrim(double startSec, double endSec) {
     final r = reference;
     if (r == null) return;
+    reference = sliceAudio(r, startSec, endSec);
+    _notify();
+  }
+
+  /// Plays the reference, or only its [startSec]..[endSec] part.
+  Future<void> previewReference({double? startSec, double? endSec}) async {
+    var r = reference;
+    if (r == null) return;
+    if (startSec != null && endSec != null) r = sliceAudio(r, startSec, endSec);
     // Separate player: begin() drops the clip, which would discard the
     // generated audio the main player keeps for replay and saving.
     await player.stop();
@@ -443,6 +464,8 @@ class TtsController extends ChangeNotifier {
     refPlayer.add(r.sampleRate == 24000 ? r.samples : resample(r.samples, r.sampleRate, 24000));
     refPlayer.end();
   }
+
+  Future<void> stopReferencePreview() => refPlayer.stop();
 
   void clearReference() {
     reference = null;
@@ -479,6 +502,12 @@ class TtsController extends ChangeNotifier {
     final transcript = refText.trim();
     if (r == null || clean.isEmpty) return;
     await _guard(TtsBusy.cloning, () async {
+      if (referenceTooLong(hasTranscript: transcript.isNotEmpty)) {
+        throw StateError(
+          'Reference is ${r.seconds.toStringAsFixed(1)} s; cloning with a '
+          'transcript needs at most ${maxReferenceSeconds.toStringAsFixed(0)} s (trim it)',
+        );
+      }
       if (!hasSpeakerEncoder) {
         throw StateError('speaker_encoder.tflite is missing (see the export tool)');
       }
