@@ -36,6 +36,8 @@ class TtsRequest {
     this.greedy = false,
     this.seed,
     this.speakerEmbedding,
+    this.refText,
+    this.refCodes,
   });
 
   final String text;
@@ -55,6 +57,11 @@ class TtsRequest {
 
   /// Qwen3 x-vector for a custom (cloned) voice; overrides [voiceId].
   final Float32List? speakerEmbedding;
+
+  /// Qwen3 in-context cloning: transcript and codec codes (`[frames][16]`
+  /// flattened) of the reference audio. Used only when both are set.
+  final String? refText;
+  final Int32List? refCodes;
 }
 
 /// Synthesis timing summary returned by an engine.

@@ -7,6 +7,7 @@ import '../../core/inference/inference_worker.dart';
 import '../../core/litert/compiled_graph.dart';
 import '../../core/metrics/run_metrics.dart';
 import 'dsp/audio.dart';
+import 'engines/codec_encoder.dart';
 import 'engines/kokoro_engine.dart';
 import 'engines/qwen3_tts_engine.dart';
 import 'engines/speaker_encoder.dart';
@@ -92,6 +93,32 @@ class SynthesizeTask extends WorkerTask<TtsStats> {
       ctx,
       (pcm) => ctx.progress(TtsAudioChunk(pcm)),
     );
+  }
+}
+
+/// Encodes reference audio to Qwen3 codec codes (`[frames][16]` flattened)
+/// with the exported codec encoder, for in-context voice cloning. Like
+/// [CloneVoiceTask] the encoder graph lives only for the call.
+class EncodeReferenceTask extends WorkerTask<Int32List> {
+  const EncodeReferenceTask(this.encoderPath, this.options, this.audio, this.sampleRate);
+
+  final String encoderPath;
+  final InferenceOptions options;
+  final Float32List audio;
+  final int sampleRate;
+
+  @override
+  Future<Int32List> run(WorkerContext ctx) async {
+    try {
+      final enc = CodecEncoder.load(encoderPath, options);
+      try {
+        return enc.encode(PcmAudio(audio, sampleRate));
+      } finally {
+        enc.close();
+      }
+    } finally {
+      CompiledGraph.releaseEnvironment();
+    }
   }
 }
 

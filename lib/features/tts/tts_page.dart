@@ -32,6 +32,7 @@ class _TtsPageState extends State<TtsPage> {
   late final TtsController c;
   late final TextEditingController _text;
   final _voiceName = TextEditingController();
+  final _refText = TextEditingController();
 
   @override
   void initState() {
@@ -54,6 +55,7 @@ class _TtsPageState extends State<TtsPage> {
     c.dispose();
     _text.dispose();
     _voiceName.dispose();
+    _refText.dispose();
     super.dispose();
   }
 
@@ -372,6 +374,7 @@ class _TtsPageState extends State<TtsPage> {
     final busy = c.isBusy;
     final rec = c.recorder;
     final ref = c.reference;
+    final transcript = _refText.text.trim().isNotEmpty;
     return SectionCard(
       title: 'Clone a voice',
       icon: Icons.content_copy_outlined,
@@ -380,12 +383,30 @@ class _TtsPageState extends State<TtsPage> {
         children: [
           Text(
             'Qwen3-TTS Base clones the timbre of a reference voice from its '
-            'speaker embedding (x-vector). Use 5–15 s of clean speech; the '
-            'reference transcript is not needed.',
+            'speaker embedding (x-vector); 5–15 s of clean speech works. '
+            'Adding the exact transcript of the reference (3–8 s) also feeds '
+            'the audio itself to the model, which follows the speaker\'s '
+            'delivery much more closely.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          if (!c.hasSpeakerEncoder) _encoderMissing(theme),
+          if (!c.hasSpeakerEncoder)
+            _encoderMissing(
+              theme,
+              'Cloning needs speaker_encoder.tflite, which the LiteRT '
+              'conversion does not ship. Build it once with '
+              'tools/tts/export_qwen3_speaker_encoder.py (Linux/macOS/WSL), '
+              'then import it here.',
+              c.importSpeakerEncoder,
+            ),
+          if (transcript && !c.hasCodecEncoder)
+            _encoderMissing(
+              theme,
+              'Cloning with a transcript needs codec_encoder.tflite. Build it '
+              'once with tools/tts/export_qwen3_codec_encoder.py '
+              '(Linux/macOS/WSL), then import it here.',
+              c.importCodecEncoder,
+            ),
           DropTarget(
             onDragDone: (d) {
               if (d.files.isNotEmpty && !busy) c.setReferenceFile(d.files.first.path);
@@ -444,6 +465,20 @@ class _TtsPageState extends State<TtsPage> {
               child: Text(rec.error!, style: TextStyle(color: theme.colorScheme.error)),
             ),
           const SizedBox(height: 12),
+          TextField(
+            controller: _refText,
+            enabled: !busy,
+            minLines: 1,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Reference transcript (optional)',
+              helperText: 'Must match the reference audio word for word',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -463,11 +498,12 @@ class _TtsPageState extends State<TtsPage> {
                 onPressed: !busy &&
                         ref != null &&
                         c.hasSpeakerEncoder &&
+                        (!transcript || c.hasCodecEncoder) &&
                         _voiceName.text.trim().isNotEmpty
-                    ? () => c.cloneVoice(_voiceName.text)
+                    ? () => c.cloneVoice(_voiceName.text, refText: _refText.text)
                     : null,
                 icon: const Icon(Icons.person_add_alt),
-                label: const Text('Clone'),
+                label: Text(transcript ? 'Clone with transcript' : 'Clone'),
               ),
             ],
           ),
@@ -479,6 +515,13 @@ class _TtsPageState extends State<TtsPage> {
               children: [
                 for (final v in c.customVoices)
                   InputChip(
+                    avatar: Icon(
+                      v.icl != null ? Icons.subtitles_outlined : Icons.graphic_eq,
+                      size: 18,
+                    ),
+                    tooltip: v.icl != null
+                        ? 'Cloned with transcript: "${v.icl!.text}"'
+                        : 'Speaker embedding only',
                     label: Text(v.name),
                     selected: c.qwenVoice == v.id,
                     onPressed: busy ? null : () => c.setParams(voice: v.id),
@@ -492,7 +535,11 @@ class _TtsPageState extends State<TtsPage> {
     );
   }
 
-  Widget _encoderMissing(ThemeData theme) {
+  Widget _encoderMissing(
+    ThemeData theme,
+    String message,
+    Future<void> Function(String path) onImport,
+  ) {
     return Card(
       elevation: 0,
       color: theme.colorScheme.secondaryContainer,
@@ -504,17 +551,11 @@ class _TtsPageState extends State<TtsPage> {
             Icon(Icons.info_outline, color: theme.colorScheme.secondary),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                'Cloning needs speaker_encoder.tflite, which the LiteRT '
-                'conversion does not ship. Build it once with '
-                'tools/tts/export_qwen3_speaker_encoder.py (Linux/macOS/WSL), '
-                'then import it here.',
-                style: theme.textTheme.bodySmall,
-              ),
+              child: Text(message, style: theme.textTheme.bodySmall),
             ),
             const SizedBox(width: 12),
             OutlinedButton(
-              onPressed: c.isBusy ? null : _importEncoder,
+              onPressed: c.isBusy ? null : () => _importEncoder(onImport),
               child: const Text('Import…'),
             ),
           ],
@@ -528,13 +569,13 @@ class _TtsPageState extends State<TtsPage> {
     if (f != null) await c.setReferenceFile(f.path);
   }
 
-  Future<void> _importEncoder() async {
+  Future<void> _importEncoder(Future<void> Function(String path) onImport) async {
     final f = await openFile(
       acceptedTypeGroups: const [
         XTypeGroup(label: 'LiteRT model', extensions: ['tflite']),
       ],
     );
-    if (f != null) await c.importSpeakerEncoder(f.path);
+    if (f != null) await onImport(f.path);
   }
 
   Future<void> _confirmDelete(BuildContext context, CustomVoice v) async {

@@ -15,6 +15,7 @@ import '../upscale/ffmpeg.dart';
 import 'audio_player.dart';
 import 'dsp/audio.dart';
 import 'engines/kokoro_engine.dart';
+import 'engines/qwen3_icl.dart';
 import 'engines/qwen3_tts_engine.dart';
 import 'engines/tts_engine.dart';
 import 'text/npy.dart';
@@ -23,14 +24,20 @@ import 'voice_recorder.dart';
 
 enum TtsBusy { idle, loading, synthesizing, cloning }
 
-/// A user-cloned Qwen3-TTS voice (x-vector saved as `<name>.npy`).
+/// A user-cloned Qwen3-TTS voice: the x-vector saved as `<name>.npy`, plus
+/// (when cloned with a transcript) the reference codes and text in
+/// `<name>.icl.json` for in-context cloning.
 class CustomVoice {
-  const CustomVoice(this.name, this.path, this.embedding);
+  const CustomVoice(this.name, this.path, this.embedding, {this.icl});
   final String name;
   final String path;
   final Float32List embedding;
+  final IclReference? icl;
 
   String get id => 'custom:$name';
+  String get iclPath => iclPathFor(path);
+  static String iclPathFor(String npyPath) =>
+      '${p.withoutExtension(npyPath)}.icl.json';
   TtsVoice get voice => TtsVoice(id, name, group: 'Cloned', custom: true);
 }
 
@@ -103,6 +110,7 @@ class TtsController extends ChangeNotifier {
   final PlatformCaps caps;
   final String voicesDir;
   final player = TtsPlayer();
+  final refPlayer = TtsPlayer();
   final VoiceRecorder recorder;
 
   // ---- configuration ---------------------------------------------------------
@@ -159,6 +167,8 @@ class TtsController extends ChangeNotifier {
   String? referenceName;
   bool get hasSpeakerEncoder =>
       models.hasFile(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.speakerEncoderFile);
+  bool get hasCodecEncoder =>
+      models.hasFile(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.codecEncoderFile);
 
   // ---- metrics ---------------------------------------------------------------
   TtsRun? lastRun;
@@ -305,7 +315,10 @@ class TtsController extends ChangeNotifier {
         topK: topK,
         greedy: greedy,
         speakerEmbedding: custom?.embedding,
+        refText: custom?.icl?.text,
+        refCodes: custom?.icl?.codes,
       );
+      await refPlayer.stop();
       await player.begin();
       generatedSeconds = 0;
       status = 'Synthesizing with ${kind.label}…';
@@ -423,9 +436,12 @@ class TtsController extends ChangeNotifier {
   Future<void> previewReference() async {
     final r = reference;
     if (r == null) return;
-    await player.begin();
-    player.add(r.sampleRate == 24000 ? r.samples : resample(r.samples, r.sampleRate, 24000));
-    player.end();
+    // Separate player: begin() drops the clip, which would discard the
+    // generated audio the main player keeps for replay and saving.
+    await player.stop();
+    await refPlayer.begin();
+    refPlayer.add(r.sampleRate == 24000 ? r.samples : resample(r.samples, r.sampleRate, 24000));
+    refPlayer.end();
   }
 
   void clearReference() {
@@ -444,17 +460,49 @@ class TtsController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> cloneVoice(String name) async {
+  Future<void> importCodecEncoder(String path) async {
+    await models.importFile(
+      ModelCatalog.qwen3Tts06b,
+      Qwen3TtsEngine.codecEncoderFile,
+      path,
+    );
+    status = 'Codec encoder imported';
+    _notify();
+  }
+
+  /// Clones [name] from the reference audio. With a non-empty [refText] (the
+  /// transcript of that audio) the voice also keeps the reference's codec
+  /// codes and is synthesized in-context; without, it is x-vector only.
+  Future<void> cloneVoice(String name, {String refText = ''}) async {
     final r = reference;
     final clean = name.trim().replaceAll(RegExp(r'[^\w\- ]'), '').trim();
+    final transcript = refText.trim();
     if (r == null || clean.isEmpty) return;
     await _guard(TtsBusy.cloning, () async {
       if (!hasSpeakerEncoder) {
         throw StateError('speaker_encoder.tflite is missing (see the export tool)');
       }
+      if (transcript.isNotEmpty && !hasCodecEncoder) {
+        throw StateError('codec_encoder.tflite is missing (see the export tool)');
+      }
+      final sw = Stopwatch()..start();
+      IclReference? icl;
+      if (transcript.isNotEmpty) {
+        // First, so a reference that is too long fails before any work.
+        status = 'Encoding the reference audio…';
+        _notify();
+        final codes = await _client!.run(
+          EncodeReferenceTask(
+            models.fileOf(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.codecEncoderFile),
+            options,
+            r.samples,
+            r.sampleRate,
+          ),
+        );
+        icl = IclReference(transcript, codes);
+      }
       status = 'Extracting speaker embedding…';
       _notify();
-      final sw = Stopwatch()..start();
       final xv = await _client!.run(
         CloneVoiceTask(
           models.fileOf(ModelCatalog.qwen3Tts06b, Qwen3TtsEngine.speakerEncoderFile),
@@ -466,9 +514,15 @@ class TtsController extends ChangeNotifier {
       Directory(voicesDir).createSync(recursive: true);
       final path = p.join(voicesDir, '$clean.npy');
       await File(path).writeAsBytes(encodeNpyF32(xv, [xv.length]));
+      final sidecar = File(CustomVoice.iclPathFor(path));
+      if (icl != null) {
+        await sidecar.writeAsString(icl.toJson());
+      } else if (sidecar.existsSync()) {
+        await sidecar.delete(); // re-cloned without a transcript
+      }
       customVoices
         ..removeWhere((c) => c.name == clean)
-        ..add(CustomVoice(clean, path, xv))
+        ..add(CustomVoice(clean, path, xv, icl: icl))
         ..sort((a, b) => a.name.compareTo(b.name));
       qwenVoice = 'custom:$clean';
       if (engine != TtsEngineKind.qwen3) setEngine(TtsEngineKind.qwen3);
@@ -480,6 +534,8 @@ class TtsController extends ChangeNotifier {
   Future<void> deleteVoice(CustomVoice v) async {
     final f = File(v.path);
     if (f.existsSync()) await f.delete();
+    final sidecar = File(v.iclPath);
+    if (sidecar.existsSync()) await sidecar.delete();
     customVoices.remove(v);
     if (qwenVoice == v.id) qwenVoice = Qwen3TtsEngine.demoVoice.id;
     _saveParams();
@@ -494,7 +550,13 @@ class TtsController extends ChangeNotifier {
       try {
         final a = NpyArray.readFile(f.path);
         if (a.data.length != Qwen3TtsEngine.hidden) continue;
-        customVoices.add(CustomVoice(p.basenameWithoutExtension(f.path), f.path, a.data));
+        final sidecar = File(CustomVoice.iclPathFor(f.path));
+        final icl = sidecar.existsSync()
+            ? IclReference.tryParse(sidecar.readAsStringSync())
+            : null;
+        customVoices.add(
+          CustomVoice(p.basenameWithoutExtension(f.path), f.path, a.data, icl: icl),
+        );
       } catch (_) {
         // Skip unreadable files.
       }
@@ -546,6 +608,7 @@ class TtsController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     player.dispose();
+    refPlayer.dispose();
     recorder.dispose();
     _client?.close();
     super.dispose();

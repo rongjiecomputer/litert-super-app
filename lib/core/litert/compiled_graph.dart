@@ -721,6 +721,36 @@ class GraphSignature {
     }
   }
 
+  /// Moves the state held in this signature's inputs [names] to the
+  /// same-named inputs of [next], once. Use it when the state is carried by
+  /// [bindState] (so [pipeTo] can't also be linked, it would swap the same
+  /// buffers twice) and only the last invoke's result goes on to another
+  /// signature, e.g. a chunked prefill handing its KV cache to decode.
+  ///
+  /// Device buffers swap places (this signature keeps [next]'s old buffers,
+  /// whose contents the caller must treat as stale); host tensors are copied.
+  void handOffInputs(GraphSignature next, List<String> names) {
+    for (final n in names) {
+      final a = input(n), b = next.input(n);
+      if (a.dtype != b.dtype || a.spec.bytes != b.spec.bytes) {
+        throw ArgumentError('$n differs in type or size');
+      }
+      if (a._managed != b._managed) {
+        throw StateError('$n uses different memory kinds');
+      }
+      if (a._managed) {
+        final buf = a._buffer;
+        a._buffer = b._buffer;
+        b._buffer = buf;
+        a._uploaded = b._uploaded = true;
+        _inArr![_inputs.indexOf(a)] = a._buffer!;
+        next._inArr![next._inputs.indexOf(b)] = b._buffer!;
+      } else {
+        b.data.asTypedList(b.spec.bytes).setAll(0, a.data.asTypedList(a.spec.bytes));
+      }
+    }
+  }
+
   void _link(GraphSignature to, List<(String out, String input)> pairs) {
     for (final (outName, inName) in pairs) {
       final o = output(outName), i = to.input(inName);

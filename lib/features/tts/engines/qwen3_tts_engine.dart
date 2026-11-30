@@ -9,6 +9,7 @@ import '../text/english_g2p.dart' show splitSentences;
 import '../text/npy.dart';
 import '../text/qwen_tokenizer.dart';
 import 'graph.dart';
+import 'qwen3_icl.dart';
 import 'sampling.dart';
 import 'tts_engine.dart';
 
@@ -44,11 +45,13 @@ class Qwen3TtsEngine extends TtsEngine {
         if (n.startsWith('kv_cache')) n,
     ];
     _cacheLen = _decode.input('mask').shape.last;
-    // The KV cache (224 MB) stays on the accelerator: prefill hands it to
-    // decode, and decode carries it from step to step. The prefill KV inputs
-    // are all-zero and uploaded once.
-    _prefill.keepOnDevice(_kvNames);
-    _prefill.pipeTo(_decode, _kvNames);
+    // The KV cache (224 MB) stays on the accelerator: a (possibly chunked)
+    // prefill carries it from chunk to chunk, hands it to decode once at the
+    // end (`handOffInputs`, not `pipeTo`: that would swap after every chunk),
+    // and decode carries it from step to step. The first prefill KV input is
+    // all-zero and uploaded once; later runs see stale entries that the mask
+    // hides until they are overwritten.
+    _prefill.bindState([for (final k in _kvNames) (k, k)]);
     _decode.bindState([for (final k in _kvNames) (k, k)]);
     _mtpStep = _mtp.sig('mtp_step');
     _mtpKv = [
@@ -82,6 +85,7 @@ class Qwen3TtsEngine extends TtsEngine {
   static const projFile = 'tables/text_projection_fp32.npz';
   static const demoSpeakerFile = 'voices/demo_speaker.npy';
   static const speakerEncoderFile = 'speaker_encoder.tflite';
+  static const codecEncoderFile = 'codec_encoder.tflite';
 
   // Talker codec vocabulary (ids >= 2048 are control tokens).
   static const codecVocab = 3072;
@@ -290,12 +294,31 @@ class Qwen3TtsEngine extends TtsEngine {
     return out;
   }
 
+  /// Embedding of one reference frame: the talker's codebook-0 row plus the
+  /// 15 residual rows, the same sum the decode loop feeds back per frame.
+  Float32List _frameEmbedding(Int32List codes, int frame) {
+    const g = IclReference.groups;
+    final out = Float32List.fromList(_codecEmb.row(codes[frame * g]));
+    for (var k = 0; k < g - 1; k++) {
+      final e = _mtpRow(k, codes[frame * g + 1 + k]);
+      for (var i = 0; i < hidden; i++) {
+        out[i] += e[i];
+      }
+    }
+    return out;
+  }
+
   /// Prefill rows `[P][1024]`, streamed text conditioning `[L][1024]`.
+  ///
+  /// With [icl], the reference transcript and codes replace the single
+  /// `first text token + codec_bos` row by the in-context block (see
+  /// [combineIcl]).
   (List<Float32List>, List<Float32List>) _buildPrompt(
     String text,
     Float32List speaker,
-    String language,
-  ) {
+    String language, {
+    IclReference? icl,
+  }) {
     final ids = _tok.encode(
       '<|im_start|>assistant\n$text<|im_end|>\n<|im_start|>assistant\n',
     );
@@ -314,6 +337,22 @@ class Qwen3TtsEngine extends TtsEngine {
       for (var j = 0; j < codecPre.length - 1; j++)
         _add(j < codecPre.length - 2 ? _ttsPad : _ttsBos, codecPre[j]),
     ];
+    if (icl != null) {
+      final refIds = _tok.encode('<|im_start|>assistant\n${icl.text}<|im_end|>\n');
+      final textEmb = [
+        ..._embedText([
+          ...refIds.sublist(3, refIds.length - 2),
+          ...ids.sublist(3, ids.length - 5),
+        ]),
+        _ttsEos,
+      ];
+      final codecEmb = [
+        codecPre.last, // codec_bos
+        for (var f = 0; f < icl.frames; f++) _frameEmbedding(icl.codes, f),
+      ];
+      final (block, trailing) = combineIcl(textEmb, codecEmb, _ttsPad);
+      return ([...role, ...body, ...block], trailing);
+    }
     final firstText = _add(_embedText([ids[3]]).first, codecPre.last);
     final trailingIds = ids.length > 9 ? ids.sublist(4, ids.length - 5) : <int>[];
     final trailing = [..._embedText(trailingIds), _ttsEos];
@@ -322,22 +361,37 @@ class Qwen3TtsEngine extends TtsEngine {
 
   // ---- Graph steps ---------------------------------------------------------
 
+  /// Runs [rows] through `prefill_32` in chunks of 32 (a cloned voice's
+  /// reference makes the prompt up to ~100 rows longer), leaving the KV
+  /// cache in `decode`.
   void _runPrefill(List<Float32List> rows) {
     const n = 32;
     final p = rows.length;
-    if (p > n) throw StateError('Prompt too long for prefill_32: $p');
-    final emb = _prefill.inF('embeddings')..fillRange(0, n * hidden, 0);
-    for (var i = 0; i < p; i++) {
-      emb.setAll(i * hidden, rows[i]);
+    if (p >= _cacheLen) {
+      throw StateError('Prompt of $p rows does not fit the $_cacheLen-row KV cache');
     }
-    _prefill.setInt32('input_pos', List.generate(n, (i) => i));
+    final emb = _prefill.inF('embeddings');
     final mask = _prefill.inF('mask');
-    for (var i = 0; i < n; i++) {
-      final visible = math.min(i, p - 1) + 1;
-      mask.fillRange(i * _cacheLen, i * _cacheLen + visible, 0);
-      mask.fillRange(i * _cacheLen + visible, (i + 1) * _cacheLen, negInf);
+    for (var base = 0; base < p; base += n) {
+      final int count = math.min<int>(n, p - base);
+      emb.fillRange(0, n * hidden, 0);
+      for (var i = 0; i < count; i++) {
+        emb.setAll(i * hidden, rows[base + i]);
+      }
+      // Padding rows write zeros past the prompt; the mask hides them and
+      // decode overwrites them.
+      _prefill.setInt32(
+        'input_pos',
+        List.generate(n, (i) => math.min(base + i, _cacheLen - 1)),
+      );
+      for (var i = 0; i < n; i++) {
+        final int visible = base + math.min<int>(i, count - 1) + 1;
+        mask.fillRange(i * _cacheLen, i * _cacheLen + visible, 0);
+        mask.fillRange(i * _cacheLen + visible, (i + 1) * _cacheLen, negInf);
+      }
+      _prefill.invoke();
     }
-    _prefill.invoke();
+    _prefill.handOffInputs(_decode, _kvNames);
     _decode.inF('mask').fillRange(0, _cacheLen, negInf);
   }
 
@@ -431,6 +485,17 @@ class Qwen3TtsEngine extends TtsEngine {
     if (speaker.length != hidden) {
       throw ArgumentError('Speaker embedding must have $hidden values');
     }
+    final refCodes = req.refCodes, refText = req.refText;
+    final IclReference? icl =
+        refCodes != null &&
+            refCodes.isNotEmpty &&
+            refText != null &&
+            refText.trim().isNotEmpty
+        ? IclReference(refText.trim(), refCodes)
+        : null;
+    if (icl != null && refCodes!.length % IclReference.groups != 0) {
+      throw ArgumentError('Reference codes must be a multiple of 16 values');
+    }
     final rng = math.Random(req.seed);
     final total = Stopwatch()..start();
     double? firstAudio;
@@ -458,24 +523,38 @@ class Qwen3TtsEngine extends TtsEngine {
       sw
         ..reset()
         ..start();
-      final (prefill, trailing) = _buildPrompt(text, speaker, req.language);
+      final (prefill, trailing) = _buildPrompt(text, speaker, req.language, icl: icl);
       _runPrefill(prefill);
       var pos = prefill.length - 1;
       _runDecode(prefill.last, pos);
       stages['prefill'] = stages['prefill']! + lap();
       await ctx.checkpoint();
 
-      final frames = <Int32List>[];
+      // With a reference, its frames lead the list so the codec decoder gets
+      // real left context, but they are never emitted (`emitted` starts after
+      // them), mirroring upstream's "decode ref + generated, cut the ref".
+      final refFrames = icl?.frames ?? 0;
+      final frames = <Int32List>[
+        for (var f = 0; f < refFrames; f++)
+          Int32List.sublistView(icl!.codes, f * codeGroups, (f + 1) * codeGroups),
+      ];
       final history = <int>{};
-      var emitted = 0;
-      final maxFrames = _frameBudget(text);
+      var emitted = refFrames;
+      final room = _cacheLen - prefill.length - 1;
+      if (room < 8) {
+        throw StateError(
+          'The reference leaves no room to generate (${prefill.length} of '
+          '$_cacheLen KV rows); use a shorter reference and transcript',
+        );
+      }
+      final maxFrames = math.min(_frameBudget(text), room);
       Future<void> flush({required bool last}) async {
         while (true) {
           final avail = frames.length - emitted;
           if (avail <= 0) return;
           final c = math.min(leftContext, emitted);
           final cap = _codecChunk - c;
-          final need = emitted == 0 ? math.min(firstWindowFrames, cap) : cap;
+          final need = emitted == refFrames ? math.min(firstWindowFrames, cap) : cap;
           if (!last && avail < need) return;
           final end = math.min(emitted + cap, frames.length);
           lap();
@@ -486,12 +565,12 @@ class Qwen3TtsEngine extends TtsEngine {
         }
       }
 
-      while (frames.length < maxFrames) {
+      while (frames.length - refFrames < maxFrames) {
         final scores = Float32List.fromList(_logits);
         for (var i = 2048; i < codecVocab; i++) {
           if (i != codecEos) scores[i] = negInf;
         }
-        if (frames.length < 2) scores[codecEos] = negInf; // min 2 frames
+        if (frames.length - refFrames < 2) scores[codecEos] = negInf; // min 2 frames
         applyRepetitionPenalty(scores, history, 1.05);
         final cb0 = pickToken(
           scores,
@@ -518,7 +597,7 @@ class Qwen3TtsEngine extends TtsEngine {
             embed[i] += e[i];
           }
         }
-        final step = frames.length - 1;
+        final step = frames.length - refFrames - 1;
         final cond = step < trailing.length ? trailing[step] : _ttsPad;
         for (var i = 0; i < hidden; i++) {
           embed[i] += cond[i];
@@ -531,7 +610,7 @@ class Qwen3TtsEngine extends TtsEngine {
         await ctx.checkpoint();
       }
       await flush(last: true);
-      frameCount += frames.length;
+      frameCount += frames.length - refFrames;
       if (ci < chunks.length - 1) out(Float32List(sampleRate * 15 ~/ 100));
     }
     return TtsStats(

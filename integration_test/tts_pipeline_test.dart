@@ -205,6 +205,106 @@ void main() {
     );
     expect(rms(pcm), greaterThan(0.01));
   }, timeout: const Timeout(Duration(minutes: 20)));
+
+  test('Codec encoder matches the reference codes', () async {
+    final enc = p.join(qwenDir(), 'codec_encoder.tflite');
+    final fixture = File(p.join('test', 'goldens', 'tts', 'codec_encoder_fixture.json'));
+    if (!File(enc).existsSync() || !fixture.existsSync()) {
+      markTestSkipped('codec_encoder.tflite or fixture missing');
+      return;
+    }
+    final fx = jsonDecode(fixture.readAsStringSync()) as Map<String, dynamic>;
+    final expected = (fx['codes'] as List).cast<List>();
+    final y = speakerTestSignal((fx['seconds'] as num).toDouble());
+    final codes = await worker.run(EncodeReferenceTask(enc, options, y, 24000));
+    expect(codes.length, expected.length * 16);
+    var same = 0;
+    for (var t = 0; t < expected.length; t++) {
+      for (var k = 0; k < 16; k++) {
+        if (codes[t * 16 + k] == expected[t][k]) same++;
+      }
+    }
+    final agreement = same / codes.length;
+    // ignore: avoid_print
+    print('[codec encoder] code agreement vs reference = ${agreement.toStringAsFixed(4)}');
+    // Synthetic test tone: an exact-match requirement would be brittle
+    // (float32 vs float64 signal generation flips a few near-tie codes).
+    expect(agreement, greaterThan(0.9));
+  });
+
+  test('Transcript cloning (ICL) continues in the reference voice', () async {
+    final speakerEnc = p.join(qwenDir(), 'speaker_encoder.tflite');
+    final codecEnc = p.join(qwenDir(), 'codec_encoder.tflite');
+    final demoWav = File(p.join(outDir, 'qwen3_demo.wav'));
+    final kokoroWav = File(p.join(outDir, 'kokoro_af_heart.wav'));
+    if (!File(speakerEnc).existsSync() ||
+        !File(codecEnc).existsSync() ||
+        !demoWav.existsSync() ||
+        !kokoroWav.existsSync()) {
+      markTestSkipped('needs both encoders and the WAVs from the engine tests');
+      return;
+    }
+    // The reference is the audio the "Qwen3-TTS synthesizes" test produced
+    // from this exact sentence, so the transcript is known.
+    const refText = 'Hello, this is Qwen three speaking on device.';
+    const target = 'The weather is lovely today, so we are going for a walk.';
+    final ref = decodeWav(demoWav.readAsBytesSync());
+    final demo = NpyArray.readFile(p.join(qwenDir(), 'voices', 'demo_speaker.npy')).data;
+    final codes = await worker.run(
+      EncodeReferenceTask(codecEnc, options, ref.samples, ref.sampleRate),
+    );
+    expect(codes.length % 16, 0);
+    expect(codes.length ~/ 16, closeTo(ref.seconds * 12.5, 2));
+
+    final xvOnly = await synth(
+      TtsEngineKind.qwen3,
+      qwenDir(),
+      TtsRequest(
+        text: target,
+        voiceId: 'custom',
+        language: 'english',
+        greedy: true,
+        speakerEmbedding: demo,
+      ),
+      'qwen3_xvector_only',
+    );
+    final icl = await synth(
+      TtsEngineKind.qwen3,
+      qwenDir(),
+      TtsRequest(
+        text: target,
+        voiceId: 'custom',
+        language: 'english',
+        greedy: true,
+        speakerEmbedding: demo,
+        refText: refText,
+        refCodes: codes,
+      ),
+      'qwen3_icl',
+    );
+    expect(rms(icl), greaterThan(0.01));
+    // The reference is cut from the output: roughly the target's length, not
+    // target + reference.
+    expect(icl.length / 24000, inInclusiveRange(2.0, 14.0));
+    expect(
+      icl.length / 24000,
+      lessThan(xvOnly.length / 24000 + ref.seconds),
+      reason: 'reference audio leaked into the output',
+    );
+
+    // The continuation sounds like the reference speaker: its x-vector is
+    // closer to the demo voice than Kokoro's is.
+    Future<Float32List> embed(Float32List pcm) =>
+        worker.run(CloneVoiceTask(speakerEnc, options, pcm, 24000));
+    final kokoro = decodeWav(kokoroWav.readAsBytesSync());
+    final cIcl = cosine(await embed(icl), demo);
+    final cOther = cosine(await embed(kokoro.samples), demo);
+    // ignore: avoid_print
+    print('[icl] speaker cosine vs demo: icl ${cIcl.toStringAsFixed(3)}, '
+        'kokoro ${cOther.toStringAsFixed(3)}; '
+        'x-vector only ${cosine(await embed(xvOnly), demo).toStringAsFixed(3)}');
+    expect(cIcl, greaterThan(cOther));
+  }, timeout: const Timeout(Duration(minutes: 30)));
 }
 
 /// |a - b| / |b|

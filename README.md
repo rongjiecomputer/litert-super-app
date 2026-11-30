@@ -120,9 +120,13 @@ The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-e
   16 codec frames and then streams in 3 s windows. On CPU it is usually slower
   than real time, so playback pauses to buffer.
 - **Voice cloning (Qwen3-TTS Base).** The talker is conditioned on a 1024-d
-  speaker x-vector. Only this x-vector mode is supported; cloning from a
-  reference transcript (ICL) needs the codec encoder, which is not converted.
-  The LiteRT repo does not ship the speaker encoder, so build it once:
+  speaker x-vector (reference audio only), or, when you also give the
+  reference's transcript, additionally prompted with the reference audio as
+  codec codes plus its text (upstream `x_vector_only_mode=False`, in-context
+  learning). The transcript mode follows the speaker's delivery more closely
+  but needs a reference of at most 8 s whose transcript matches word for word;
+  it costs a longer prefill per sentence. The LiteRT repo ships neither
+  encoder, so build them once:
 
   ```sh
   # Linux/macOS (on Windows: inside WSL). litert-torch has no Windows wheels.
@@ -137,8 +141,24 @@ The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-e
   signatures and checks the result against PyTorch. Import the file from the
   "Clone a voice" card, or copy it to
   `~/.litert-lm/models/qwen3-tts-0.6b/speaker_encoder.tflite`.
-  Cloned voices are stored as `.npy` files in
-  `models/qwen3-tts-0.6b/voices/cloned/`.
+
+  The transcript mode also needs the speech-tokenizer encoder (the codec
+  *encoder*, which turns audio into codec codes), built the same way from
+  `Qwen/Qwen3-TTS-Tokenizer-12Hz` (about 190 MB of encoder weights, fetched
+  with range requests):
+
+  ```sh
+  ~/litert-venv/bin/python tools/tts/export_qwen3_codec_encoder.py --out codec_encoder.tflite
+  ```
+
+  It exports 4 s and 8 s signatures, and `--verify-with-qwen-tts` (needs
+  `pip install qwen-tts`) compares its codes with the official tokenizer.
+  Import it from the "Clone a voice" card (it is asked for once you type a
+  transcript), or copy it next to the speaker encoder.
+
+  Cloned voices are stored as `.npy` x-vectors in
+  `models/qwen3-tts-0.6b/voices/cloned/`; a voice cloned with a transcript
+  also has a `<name>.icl.json` (the transcript and its codec codes).
 
 ## Requirements
 

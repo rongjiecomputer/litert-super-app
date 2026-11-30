@@ -106,7 +106,8 @@ abstract final class ModelCatalog {
   /// repo's `legacy/` folder (half the size of the bundle's embedding
   /// graphs), driven by a Dart port of the reference host loop.
   /// `speaker_encoder.tflite` (voice cloning) is optional: it is produced by
-  /// tools/tts/export_qwen3_speaker_encoder.py and imported in the app.
+  /// tools/tts/export_qwen3_speaker_encoder.py and imported in the app, as is
+  /// `codec_encoder.tflite` (cloning with a reference transcript).
   static final qwen3Tts06b = ModelSpec(
     id: 'qwen3-tts-0.6b',
     name: 'Qwen3-TTS 12Hz 0.6B Base (TTS)',
@@ -150,6 +151,9 @@ abstract final class ModelCatalog {
       ModelFile('voices/demo_speaker.npy', '$_qwenHf/voices/demo_speaker.npy', 4224),
       // Built locally by tools/tts/export_qwen3_speaker_encoder.py.
       ModelFile('speaker_encoder.tflite', '', 0, optional: true),
+      // Built locally by tools/tts/export_qwen3_codec_encoder.py; only needed
+      // to clone a voice from audio plus its transcript.
+      ModelFile('codec_encoder.tflite', '', 0, optional: true),
     ],
   );
 
