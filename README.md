@@ -168,6 +168,7 @@ The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-e
   ```sh
   py -I tools/fetch_litert_sdk.py                       # headers + this OS's runtime
   py -I tools/fetch_litert_sdk.py --platform android_arm64   # also Android
+  py -I tools/fetch_litert_sdk.py --source local        # DLLs from a local LiteRT bazel build
   ```
 
   The script reads a pinned snapshot of Google's `litert_prebuilts.zip` using
@@ -178,6 +179,10 @@ The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-e
   DirectXShaderCompiler release). The platform builds bundle those libraries
   into the app: `windows/CMakeLists.txt` (next to the `.exe`), an Xcode build
   phase on macOS (`Contents/Frameworks`) and `jniLibs` on Android.
+  `--source local` takes `libLiteRt`, the WebGPU accelerator and the Dawn build from
+  `bazel-bin` of a LiteRT checkout (`--litert-dir` or `$LITERT_DIR`, default `../LiteRT`;
+  Windows only) and overlays that checkout's headers; run again without it to go back
+  to the official prebuilts.
 - **Video** (and non-WAV voice-cloning references): `ffmpeg` and `ffprobe`
   must be on PATH, or set in Settings.
   - Windows: `winget install Gyan.FFmpeg`

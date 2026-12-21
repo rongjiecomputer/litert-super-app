@@ -6,6 +6,7 @@ Run once after cloning (and again whenever LITERT_SNAPSHOT below changes):
     py -I tools/fetch_litert_sdk.py                 # headers + host platform
     py -I tools/fetch_litert_sdk.py --platform android_arm64
     py -I tools/fetch_litert_sdk.py --all           # every supported platform
+    py -I tools/fetch_litert_sdk.py --source local  # DLLs from a LiteRT bazel build
 
 The upstream archive is ~360 MB, but this script reads only the zip's central
 directory plus the members it needs (HTTP range requests), so a typical run
@@ -24,6 +25,18 @@ On Windows the GPU accelerator (WebGPU/D3D12 via Dawn) also needs the DirectX
 Shader Compiler runtime (dxcompiler.dll, dxil.dll). They are copied from the
 DirectXShaderCompiler GitHub release (pinned). The Windows SDK copy is only an
 offline fallback: older SDK builds are too old for the accelerator.
+
+--source local swaps the official prebuilts for the libraries of a local LiteRT
+checkout built with bazel (--litert-dir or $LITERT_DIR, default ../LiteRT next
+to this repository):
+
+    bazel build -c opt //litert/c:libLiteRt.dll \
+        //litert/runtime/accelerators/gpu:libLiteRtWebGpuAccelerator.dll
+
+Headers listed in that checkout's litert_cc_sdk_{hdrs,srcs}.txt are copied over
+the archive's, so headers and DLLs stay from the same source. Local mode copies
+on every run (bazel-out changes under you); switching --source between runs
+re-fetches everything. Currently windows_x86_64 only.
 """
 
 from __future__ import annotations
@@ -33,6 +46,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import sys
 import urllib.request
 import zipfile
@@ -54,6 +68,7 @@ DXC_URL = (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_LITERT_DIR = ROOT.parent / "LiteRT"
 SDK_DIR = ROOT / "litert_cc_sdk"
 RUNTIME_DIR = ROOT / "litert_runtime"
 
@@ -67,6 +82,16 @@ SKIP_MARKERS = ("Dispatch_", "CompilerPlugin_")
 SKIP_BY_PLATFORM = {"android_arm64": ("WebGpu",)}
 # Gradle's jniLibs wants <dir>/<abi>/lib*.so.
 SUBDIR_BY_PLATFORM = {"android_arm64": "arm64-v8a"}
+
+
+# Libraries to take from <litert>/bazel-bin for --source local, per platform.
+LOCAL_LIBS = {
+    "windows_x86_64": {
+        "libLiteRt.dll": "litert/c/libLiteRt.dll",
+        "libLiteRtWebGpuAccelerator.dll":
+            "litert/runtime/accelerators/gpu/libLiteRtWebGpuAccelerator.dll",
+    },
+}
 
 
 def host_platform() -> str:
@@ -151,49 +176,130 @@ def runtime_members(z: zipfile.ZipFile, platform: str) -> list[zipfile.ZipInfo]:
     return found
 
 
-def fetch_sdk(force: bool, platforms: list[str]) -> None:
+def remove_tree(path: Path) -> None:
+    # Windows refuses to unlink read-only files (e.g. libraries copied from
+    # bazel-out by an earlier run or by hand).
+    def clear_readonly(func, name, _exc):
+        os.chmod(name, stat.S_IWRITE)
+        func(name)
+
+    shutil.rmtree(path, onexc=clear_readonly)
+
+
+def copy_file(src: Path, dest: Path) -> None:
+    # copyfile, not copy2: bazel outputs are read-only and that mode would make
+    # the next run's rmtree fail on Windows.
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    print(f"  {src} ({src.stat().st_size / 1e6:.1f} MB)")
+
+
+def local_dawn_dll(litert: Path) -> Path:
+    # --config=dawn_from_source builds Dawn with CMake inside bazel's output
+    # base; the webgpu_dawn.dll under bazel-bin is a 20 KB link stub.
+    output_base = (litert / "bazel-out").resolve().parents[2]
+    return (output_base / "external" / "dawn" / "_litert_dawn_build"
+            / "Release" / "webgpu_dawn.dll")
+
+
+def copy_local_runtime(platform: str, dest: Path, litert: Path) -> None:
+    libs = LOCAL_LIBS.get(platform)
+    if libs is None:
+        raise SystemExit(f"--source local does not support {platform} yet.")
+    bazel_bin = litert / "bazel-bin"
+    if not bazel_bin.exists():
+        raise SystemExit(
+            f"{bazel_bin} not found: build LiteRT with bazel first (see --help)."
+        )
+    for name, rel in libs.items():
+        src = bazel_bin / rel
+        if not src.is_file():
+            raise SystemExit(f"{src} not built: bazel build //{Path(rel).parent.as_posix()}:{name}")
+        copy_file(src, dest / name)
+    if platform == "windows_x86_64":
+        dawn = local_dawn_dll(litert)
+        if dawn.is_file():
+            copy_file(dawn, dest / dawn.name)
+        else:
+            print(f"  warning: {dawn} missing; build with --config=dawn_from_source "
+                  "or supply webgpu_dawn.dll yourself.")
+
+
+def overlay_local_headers(litert: Path) -> None:
+    n = 0
+    for manifest in ("litert_cc_sdk_hdrs.txt", "litert_cc_sdk_srcs.txt"):
+        for rel in (SDK_DIR / manifest).read_text().split():
+            src = litert / rel
+            if src.is_file():
+                dest = SDK_DIR / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dest)
+                n += 1
+    print(f"  headers: {n} files from {litert}")
+
+
+def fetch_sdk(force: bool, platforms: list[str], source: str, litert: Path) -> None:
     stamp = RUNTIME_DIR / ".snapshot"
     wanted = set(platforms)
-    have = set()
-    if stamp.exists() and not force:
-        data = json.loads(stamp.read_text())
-        if data.get("snapshot") == LITERT_SNAPSHOT and SDK_DIR.exists():
-            have = set(data.get("platforms", []))
-    missing = wanted - have
+    prev = json.loads(stamp.read_text()) if stamp.exists() and not force else {}
+    # A different source (or snapshot) invalidates headers and libs together.
+    current = (
+        prev.get("source", "prebuilt") == source
+        and (source == "local" or prev.get("snapshot") == LITERT_SNAPSHOT)
+        and SDK_DIR.exists()
+    )
+    have = set(prev.get("platforms", [])) if current else set()
+    missing = wanted if source == "local" else wanted - have
     if not missing and SDK_DIR.exists():
         print(f"LiteRT {LITERT_SNAPSHOT} already present for {sorted(wanted)}.")
         return
 
-    print(f"Reading {LITERT_URL}")
-    z = zipfile.ZipFile(RangeFile(LITERT_URL))
+    archive: list[zipfile.ZipFile] = []
 
-    if force or not SDK_DIR.exists() or not (have):
+    def open_archive() -> zipfile.ZipFile:
+        if not archive:
+            print(f"Reading {LITERT_URL}")
+            archive.append(zipfile.ZipFile(RangeFile(LITERT_URL)))
+        return archive[0]
+
+    if not current:
+        z = open_archive()
         if SDK_DIR.exists():
-            shutil.rmtree(SDK_DIR)
+            remove_tree(SDK_DIR)
         n = 0
         for info in z.infolist():
             if info.filename.startswith("litert_cc_sdk/") and not info.is_dir():
                 extract(z, info, ROOT / info.filename)
                 n += 1
         print(f"  headers: {n} files -> {SDK_DIR.relative_to(ROOT)}/")
+    if source == "local":
+        overlay_local_headers(litert)
 
     for platform in sorted(missing):
         root = RUNTIME_DIR / platform
         dest = root / SUBDIR_BY_PLATFORM.get(platform, "")
         if root.exists():
-            shutil.rmtree(root)
-        members = runtime_members(z, platform)
-        if not members:
-            raise SystemExit(f"No runtime libraries for {platform} in archive.")
-        for info in members:
-            print(f"  {info.filename} ({info.file_size / 1e6:.1f} MB)")
-            extract(z, info, dest / Path(info.filename).name)
+            remove_tree(root)
+        if source == "local":
+            copy_local_runtime(platform, dest, litert)
+        else:
+            z = open_archive()
+            members = runtime_members(z, platform)
+            if not members:
+                raise SystemExit(f"No runtime libraries for {platform} in archive.")
+            for info in members:
+                print(f"  {info.filename} ({info.file_size / 1e6:.1f} MB)")
+                extract(z, info, dest / Path(info.filename).name)
         if platform == "windows_x86_64":
             fetch_dxc(dest)
 
     RUNTIME_DIR.mkdir(exist_ok=True)
     stamp.write_text(
-        json.dumps({"snapshot": LITERT_SNAPSHOT, "platforms": sorted(have | wanted)})
+        json.dumps({
+            "source": source,
+            "snapshot": LITERT_SNAPSHOT if source == "prebuilt" else None,
+            "platforms": sorted(have | wanted),
+        })
     )
 
 
@@ -227,9 +333,18 @@ def main() -> None:
     )
     ap.add_argument("--all", action="store_true", help="fetch every platform")
     ap.add_argument("--force", action="store_true", help="re-download everything")
+    ap.add_argument(
+        "--source", choices=("prebuilt", "local"), default="prebuilt",
+        help="official nightly prebuilts (default) or a local LiteRT bazel build",
+    )
+    ap.add_argument(
+        "--litert-dir", type=Path,
+        default=Path(os.environ.get("LITERT_DIR", DEFAULT_LITERT_DIR)),
+        help="LiteRT checkout for --source local (default: $LITERT_DIR or ../LiteRT)",
+    )
     args = ap.parse_args()
     platforms = list(PLATFORMS) if args.all else (args.platform or [host_platform()])
-    fetch_sdk(args.force, platforms)
+    fetch_sdk(args.force, platforms, args.source, args.litert_dir.resolve())
     print("Done.")
 
 

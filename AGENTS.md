@@ -43,5 +43,5 @@ System RAM and VRAM are scarce on client devices; every new feature must keep it
 
 - UI uses `package:material_ui` (needs Flutter 3.50+/Dart 3.14).
 - Tensor memory is calloc'd (zeroed). Garbage arena memory made the Kokoro graphs fail, or run about 20× slower under the old Interpreter. Staged (accelerator) tensors get their host copy lazily on first host access, so device-only state such as the KV cache has none; a never-touched staged input is uploaded as zeros.
-- `litert_cc_sdk/` and `litert_runtime/` are git-ignored; `tools/fetch_litert_sdk.py` pins a dated snapshot (headers and libs must match). Windows CMake, an Xcode run-script phase and Android `jniLibs` bundle the libs. Windows GPU needs `libLiteRtWebGpuAccelerator.dll` plus `dxcompiler.dll`/`dxil.dll` next to the exe.
+- `litert_cc_sdk/` and `litert_runtime/` are git-ignored; `tools/fetch_litert_sdk.py` pins a dated snapshot (headers and libs must match). `--source local` swaps in DLLs/headers from a local LiteRT bazel build (`../LiteRT`) instead; re-run to switch back. Windows CMake, an Xcode run-script phase and Android `jniLibs` bundle the libs. Windows GPU needs `libLiteRtWebGpuAccelerator.dll` plus `dxcompiler.dll`/`dxil.dll` next to the exe.
 - macOS: App Sandbox is intentionally disabled in `macos/Runner/*.entitlements` so `~/.litert-lm` and system ffmpeg are reachable.
