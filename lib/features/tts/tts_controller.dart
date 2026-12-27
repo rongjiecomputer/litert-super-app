@@ -329,6 +329,7 @@ class TtsController extends ChangeNotifier {
         greedy: greedy,
         speakerEmbedding: custom?.embedding,
         refText: custom?.icl?.text,
+        refLanguage: custom?.icl?.language,
         refCodes: custom?.icl?.codes,
       );
       await refPlayer.stop();
@@ -520,7 +521,12 @@ class TtsController extends ChangeNotifier {
   /// Clones [name] from the reference audio. With a non-empty [refText] (the
   /// transcript of that audio) the voice also keeps the reference's codec
   /// codes and is synthesized in-context; without, it is x-vector only.
-  Future<void> cloneVoice(String name, {String refText = ''}) async {
+  /// [refLanguage] (a Qwen3 language name) is how [refText] is normalized.
+  Future<void> cloneVoice(
+    String name, {
+    String refText = '',
+    String? refLanguage,
+  }) async {
     final r = reference;
     final clean = name.trim().replaceAll(RegExp(r'[^\w\- ]'), '').trim();
     final transcript = refText.trim();
@@ -559,7 +565,7 @@ class TtsController extends ChangeNotifier {
             r.sampleRate,
           ),
         );
-        icl = IclReference(transcript, codes);
+        icl = IclReference(transcript, codes, language: refLanguage);
       }
       status = 'Extracting speaker embedding…';
       _notify();

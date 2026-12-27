@@ -4,10 +4,14 @@ import 'dart:typed_data';
 /// Reference audio as Qwen3 codec codes plus its transcript: the in-context
 /// part of voice cloning with `x_vector_only_mode=False` upstream.
 class IclReference {
-  const IclReference(this.text, this.codes);
+  const IclReference(this.text, this.codes, {this.language});
 
   /// Transcript of the reference audio.
   final String text;
+
+  /// Qwen3 language name of the transcript (normalizes it); null for voices
+  /// cloned before it was stored, whose transcript is used as typed.
+  final String? language;
 
   /// Codec codes, frame-major `[frames][16]` flattened.
   final Int32List codes;
@@ -17,7 +21,8 @@ class IclReference {
   int get frames => codes.length ~/ groups;
 
   /// Sidecar format stored next to a cloned voice's x-vector (a few KB).
-  String toJson() => jsonEncode({'text': text, 'codes': codes});
+  String toJson() =>
+      jsonEncode({'text': text, 'language': ?language, 'codes': codes});
 
   /// Parses [toJson]; null for anything malformed (the voice then falls back
   /// to its x-vector alone).
@@ -30,7 +35,7 @@ class IclReference {
       ]);
       if (text.isEmpty || codes.isEmpty || codes.length % groups != 0)
         return null;
-      return IclReference(text, codes);
+      return IclReference(text, codes, language: j['language'] as String?);
     } on Object {
       return null;
     }

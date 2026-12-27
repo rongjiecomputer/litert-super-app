@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/inference/inference_options.dart';
 import '../../../core/inference/inference_worker.dart';
 import '../text/english_g2p.dart' show splitSentences;
+import '../text/text_normalizer.dart';
 import '../text/npy.dart';
 import '../text/qwen_tokenizer.dart';
 import 'graph.dart';
@@ -507,7 +508,10 @@ class Qwen3TtsEngine extends TtsEngine {
             refCodes.isNotEmpty &&
             refText != null &&
             refText.trim().isNotEmpty
-        ? IclReference(refText.trim(), refCodes)
+        ? IclReference(
+            TextNormalizer.forQwen(refText.trim(), req.refLanguage),
+            refCodes,
+          )
         : null;
     if (icl != null && refCodes!.length % IclReference.groups != 0) {
       throw ArgumentError('Reference codes must be a multiple of 16 values');
@@ -538,7 +542,9 @@ class Qwen3TtsEngine extends TtsEngine {
       emit(pcm);
     }
 
-    final chunks = _groupForSynthesis(req.text);
+    final chunks = _groupForSynthesis(
+      TextNormalizer.forQwen(req.text, req.language),
+    );
     for (var ci = 0; ci < chunks.length; ci++) {
       final text = chunks[ci];
       sw

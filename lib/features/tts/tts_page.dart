@@ -15,6 +15,7 @@ import '../../core/widgets/section_card.dart';
 import 'engines/qwen3_tts_engine.dart';
 import 'engines/tts_engine.dart';
 import 'reference_trimmer.dart';
+import 'text/text_normalizer.dart';
 import 'tts_controller.dart';
 
 const _audioTypes = XTypeGroup(
@@ -45,6 +46,12 @@ class _TtsPageState extends State<TtsPage> {
   final _voiceName = TextEditingController();
   final _refText = TextEditingController();
   bool _trimming = false;
+
+  /// Transcript language picked by the user; null follows the script guess.
+  String? _refLang;
+
+  String get _refLanguage =>
+      _refLang ?? TextNormalizer.guessQwenLanguage(_refText.text);
 
   @override
   void initState() {
@@ -571,18 +578,51 @@ class _TtsPageState extends State<TtsPage> {
               ),
             ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _refText,
-            enabled: !busy,
-            minLines: 1,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Reference transcript (optional)',
-              helperText: 'Must match the reference audio word for word',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            onChanged: (_) => setState(() {}),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _refText,
+                  enabled: !busy,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Reference transcript (optional)',
+                    helperText: 'Must match the reference audio word for word',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              if (transcript) ...[
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 160,
+                  child: DropdownButtonFormField<String>(
+                    // Rebuilt when the guess changes: initialValue is read once.
+                    key: ValueKey(_refLanguage),
+                    initialValue: _refLanguage,
+                    decoration: const InputDecoration(
+                      labelText: 'Transcript language',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final l in Qwen3TtsEngine.languages.keys)
+                        DropdownMenuItem(
+                          value: l,
+                          child: Text('${l[0].toUpperCase()}${l.substring(1)}'),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() => _refLang = v),
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 12),
           Row(
@@ -609,8 +649,11 @@ class _TtsPageState extends State<TtsPage> {
                         !showTrimmer &&
                         (!transcript || c.hasCodecEncoder) &&
                         _voiceName.text.trim().isNotEmpty
-                    ? () =>
-                          c.cloneVoice(_voiceName.text, refText: _refText.text)
+                    ? () => c.cloneVoice(
+                        _voiceName.text,
+                        refText: _refText.text,
+                        refLanguage: transcript ? _refLanguage : null,
+                      )
                     : null,
                 icon: const Icon(Icons.person_add_alt),
                 label: Text(transcript ? 'Clone with transcript' : 'Clone'),

@@ -38,6 +38,15 @@ Qwen3's bundle graphs: talker `prefill_32`/`decode`, MTP `mtp_step` + `head_0..1
 - The vocoder outputs `[11][46081]` magnitude/phase for `KokoroDsp.istft` (torch-style, verified against the ONNX export). Its WebGPU compile currently only works with local custom-built LiteRT dlls.
 - The graphs have no speed input; speed is a WSOLA time stretch.
 
+## Text normalization
+
+`text/text_normalizer.dart` spells out numbers, dates, times, money, units, ranges, fractions and math symbols in the target language before synthesis. Qwen3 otherwise reads language-neutral tokens in the language of the voice prompt (a voice cloned from Japanese audio reads "3" as さん in English text, even with English selected).
+
+- Qwen3 normalizes the target text in the selected language (English, Chinese, Japanese, Korean; `auto` and the other languages are left as is), before sentence grouping. The reference transcript uses the language saved in `.icl.json` (`language`, picked in the clone card, prefilled from the script); voices saved without it keep their transcript as typed.
+- Kokoro's `EnglishTextNormalizer` is the same English path plus ASCII folding.
+- Japanese uses kanji numbers (三本, not さんぼん) so the model keeps counter sound changes; Korean uses native numbers before counters (세 개, 세 시); Chinese uses 两 before measure words, digit-by-digit years and 幺 in digit runs, with Traditional output when the text has Traditional-only characters.
+- Digit runs (≥5 digits without separators, unless they end in 000, or with a leading 0) and phone-shaped dash groups are read digit by digit. Slash dates are read only when the day is > 12 (03/04 stays a fraction). Latin letters (GPU, 5G) are left to the model.
+
 ## Qwen3 voice cloning
 
 - Needs `speaker_encoder.tflite`, built by `tools/tts/export_qwen3_speaker_encoder.py`. It needs `litert-torch`, which has no Windows wheels, so run it on Linux/macOS/WSL.

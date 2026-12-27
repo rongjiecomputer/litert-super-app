@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'text_normalizer.dart';
+
 /// Neural fallback for out-of-dictionary words: returns stress-less
 /// ARPABET symbols (e.g. `[HH, AH, L, OW]`) or an empty list.
 typedef ArpabetFallback = List<String> Function(String word);
@@ -245,106 +247,14 @@ class EnglishPhonemizer {
   };
 }
 
-/// Spells out numbers, currency and symbols so they aren't dropped.
+/// Kokoro's English text front end: the shared English normalization plus
+/// ASCII folding, since the CMU dictionary and G2P only know plain letters.
 abstract final class EnglishTextNormalizer {
   static String normalize(String text) {
     var t = asciiFold(text);
     t = t.replaceAll('...', '…').replaceAll(RegExp(r'\s+[-–]\s+|--'), ' — ');
-    // Ordinals before splitting letters from digits ("3rd" → "third").
-    t = t.replaceAllMapped(
-      RegExp(r'\b(\d+)(st|nd|rd|th)\b', caseSensitive: false),
-      (m) => ordinal(int.parse(m[1]!)),
-    );
-    t = t.replaceAllMapped(
-      RegExp(r'(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])'),
-      (_) => ' ',
-    );
-    t = t.replaceAllMapped(RegExp(r'\$\s?(\d+(?:,\d{3})*)(?:\.(\d{1,2}))?'), (
-      m,
-    ) {
-      final dollars = cardinal(int.parse(m[1]!.replaceAll(',', '')));
-      final cents = m[2];
-      if (cents != null && cents.isNotEmpty) {
-        final c = int.parse(cents.padRight(2, '0'));
-        return '$dollars dollars and ${cardinal(c)} cents';
-      }
-      return '$dollars dollars';
-    });
-    t = t.replaceAllMapped(
-      RegExp(r'(\d+(?:\.\d+)?)\s?%'),
-      (m) => '${spokenNumber(m[1]!)} percent',
-    );
-    // Years read as pairs ("1984" → "nineteen eighty four").
-    t = t.replaceAllMapped(RegExp(r'\b(1[1-9]|20)(\d\d)\b(?![.,]\d)'), (m) {
-      final hi = int.parse(m[1]!), lo = int.parse(m[2]!);
-      if (hi == 20 && lo < 10) return cardinal(hi * 100 + lo);
-      return '${cardinal(hi)} ${lo == 0
-          ? 'hundred'
-          : lo < 10
-          ? 'oh ${cardinal(lo)}'
-          : cardinal(lo)}';
-    });
-    t = t.replaceAllMapped(
-      RegExp(r'\d+(?:,\d{3})*(?:\.\d+)?'),
-      (m) => spokenNumber(m[0]!),
-    );
-    for (final e in _symbols.entries) {
-      t = t.replaceAll(e.key, e.value);
-    }
+    t = TextNormalizer.normalize(t, TextLang.en);
     return t.replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
-
-  static String spokenNumber(String s) {
-    final clean = s.replaceAll(',', '');
-    final dot = clean.indexOf('.');
-    if (dot < 0) return cardinal(int.parse(clean));
-    final ip = dot == 0 ? 0 : int.parse(clean.substring(0, dot));
-    final frac = clean
-        .substring(dot + 1)
-        .split('')
-        .map((d) => _ones[int.parse(d)])
-        .join(' ');
-    return '${cardinal(ip)} point $frac';
-  }
-
-  static String cardinal(int n) {
-    if (n == 0) return 'zero';
-    if (n < 0) return 'minus ${cardinal(-n)}';
-    final parts = <String>[];
-    var rem = n;
-    for (final (value, name) in _scales) {
-      if (rem >= value) {
-        parts.add('${_three(rem ~/ value)} $name');
-        rem %= value;
-      }
-    }
-    if (rem > 0) parts.add(_three(rem));
-    return parts.join(' ');
-  }
-
-  static String ordinal(int n) {
-    final words = cardinal(n).split(' ');
-    final last = words.removeLast();
-    final ord =
-        _ordinalWords[last] ??
-        (last.endsWith('y')
-            ? '${last.substring(0, last.length - 1)}ieth'
-            : '${last}th');
-    return [...words, ord].join(' ');
-  }
-
-  static String _three(int n) {
-    final h = n ~/ 100, t = n % 100;
-    final parts = <String>[];
-    if (h > 0) parts.add('${_ones[h]} hundred');
-    if (t >= 1 && t <= 19) {
-      parts.add(_ones[t]);
-    } else if (t >= 20) {
-      parts.add(
-        t % 10 == 0 ? _tens[t ~/ 10] : '${_tens[t ~/ 10]} ${_ones[t % 10]}',
-      );
-    }
-    return parts.join(' ');
   }
 
   /// Strips diacritics from common Latin letters (é → e, ñ → n).
@@ -357,30 +267,6 @@ abstract final class EnglishTextNormalizer {
     return sb.toString();
   }
 
-  static const _ones = [
-    'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', //
-    'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
-    'sixteen', 'seventeen', 'eighteen', 'nineteen',
-  ];
-  static const _tens = [
-    '', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', //
-    'eighty', 'ninety',
-  ];
-  static const _scales = [
-    (1000000000000, 'trillion'),
-    (1000000000, 'billion'),
-    (1000000, 'million'),
-    (1000, 'thousand'),
-  ];
-  static const _ordinalWords = {
-    'one': 'first', 'two': 'second', 'three': 'third', 'five': 'fifth', //
-    'eight': 'eighth', 'nine': 'ninth', 'twelve': 'twelfth',
-  };
-  static const _symbols = {
-    '&': ' and ', '%': ' percent ', '@': ' at ', '#': ' number ', //
-    '+': ' plus ', '=': ' equals ', '°': ' degrees ', '€': ' euros ',
-    '£': ' pounds ',
-  };
   static const _fold = {
     'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a', //
     'ç': 'c', 'č': 'c', 'ć': 'c', 'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e',

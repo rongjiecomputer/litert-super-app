@@ -56,6 +56,11 @@ void main() {
     )!;
     expect(back.text, 'hello');
     expect(back.codes, codes);
+    expect(back.language, isNull);
+    final ja = IclReference.tryParse(
+      IclReference('こんにちは', codes, language: 'japanese').toJson(),
+    )!;
+    expect(ja.language, 'japanese');
     expect(IclReference.tryParse('not json'), isNull);
     expect(IclReference.tryParse('{"text":"a","codes":[1,2,3]}'), isNull);
     expect(IclReference.tryParse('{"text":" ","codes":[]}'), isNull);

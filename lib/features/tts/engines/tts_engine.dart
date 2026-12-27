@@ -37,6 +37,7 @@ class TtsRequest {
     this.seed,
     this.speakerEmbedding,
     this.refText,
+    this.refLanguage,
     this.refCodes,
   });
 
@@ -62,6 +63,9 @@ class TtsRequest {
   /// flattened) of the reference audio. Used only when both are set.
   final String? refText;
   final Int32List? refCodes;
+
+  /// Qwen3 language name of [refText], used to normalize it.
+  final String? refLanguage;
 }
 
 /// Synthesis timing summary returned by an engine.

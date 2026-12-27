@@ -35,8 +35,9 @@ to this repository):
 
 Headers listed in that checkout's litert_cc_sdk_{hdrs,srcs}.txt are copied over
 the archive's, so headers and DLLs stay from the same source. Local mode copies
-on every run (bazel-out changes under you); switching --source between runs
-re-fetches everything. Currently windows_x86_64 only.
+on every run (bazel-out changes under you) and, after the first run, stays
+offline; switching from prebuilt to local reuses the existing headers, while
+switching back to prebuilt re-fetches everything. Currently windows_x86_64 only.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ from pathlib import Path
 
 # Dated snapshot of the nightly prebuilts. Headers and runtime libraries must
 # come from the same snapshot, so bump this deliberately, never use "latest".
-LITERT_SNAPSHOT = "20261126"
+LITERT_SNAPSHOT = "20261220"
 LITERT_URL = (
     "https://storage.googleapis.com/litert/binaries/nightly/archive/"
     f"litert_prebuilts_{LITERT_SNAPSHOT}.zip"
@@ -262,7 +263,10 @@ def fetch_sdk(force: bool, platforms: list[str], source: str, litert: Path) -> N
             archive.append(zipfile.ZipFile(RangeFile(LITERT_URL)))
         return archive[0]
 
-    if not current:
+    # The header manifests only ship in the archive, but an existing tree already
+    # has them and the local overlay replaces every file they list.
+    reuse_headers = source == "local" and (SDK_DIR / "litert_cc_sdk_hdrs.txt").exists()
+    if not current and not reuse_headers:
         z = open_archive()
         if SDK_DIR.exists():
             remove_tree(SDK_DIR)
@@ -278,7 +282,10 @@ def fetch_sdk(force: bool, platforms: list[str], source: str, litert: Path) -> N
     for platform in sorted(missing):
         root = RUNTIME_DIR / platform
         dest = root / SUBDIR_BY_PLATFORM.get(platform, "")
-        if root.exists():
+        # Repeated local runs overwrite in place so dxcompiler/dxil are kept
+        # instead of being re-downloaded; any other switch starts clean.
+        keep = source == "local" and prev.get("source") == "local"
+        if root.exists() and not keep:
             remove_tree(root)
         if source == "local":
             copy_local_runtime(platform, dest, litert)
@@ -305,6 +312,9 @@ def fetch_sdk(force: bool, platforms: list[str], source: str, litert: Path) -> N
 
 def fetch_dxc(dest: Path) -> None:
     names = ("dxcompiler.dll", "dxil.dll")
+    if all((dest / n).exists() for n in names):
+        print("  DirectXShaderCompiler runtime already present")
+        return
     print("  DirectXShaderCompiler runtime")
     try:
         # GitHub's release redirect rejects HEAD, so fetch the 32 MB zip whole.
