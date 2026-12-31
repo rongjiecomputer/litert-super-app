@@ -50,3 +50,9 @@ app.*.map.json
 # LiteRT C/C++ SDK
 /litert_cc_sdk/
 /litert_runtime/
+
+/third_party/magenta-realtime/
+/third_party/miniaudio/
+
+# Magenta RT tooling outputs
+/tools/mrt/.out/

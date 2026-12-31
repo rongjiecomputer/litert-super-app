@@ -177,5 +177,83 @@ abstract final class ModelCatalog {
     ],
   );
 
-  static final all = <ModelSpec>[realEsrganX4v3, kokoro82m, qwen3Tts06b];
+  // Converted Magenta RealTime 2 graphs are not published yet: the repo name
+  // is a placeholder, so a download fails with a 404 until they are hosted.
+  // For development, point MRT_MODEL_DIR at tools/mrt/.out (docs/music.md).
+  static const _mrtRepo = 'litert-community/magenta-realtime-2-small-litert';
+  static const _mrtUrl = 'https://huggingface.co/$_mrtRepo/resolve/main';
+  static const _musicCocaUrl =
+      'https://huggingface.co/google/magenta-realtime-2/resolve/main/musiccoca';
+
+  /// Magenta RealTime 2 small (generator + SpectroStream decoder, int8
+  /// weights) with the MusicCoCa prompt encoders. The audio-prompt graphs
+  /// are optional: text-only sessions never open them.
+  static const mrt2Small = ModelSpec(
+    id: 'mrt2-small',
+    name: 'Magenta RealTime 2 small (music)',
+    description:
+        'Real-time music generation, 48 kHz stereo at 25 frames/s. Temporal '
+        'and depth_frame generator in dynamic-range int8, SpectroStream '
+        'decoder, and the MusicCoCa text/audio prompt encoders.',
+    hfRepo: _mrtRepo,
+    fileName: 'mrt2_small_temporal_b1_dyn8.tflite',
+    approxBytes:
+        201768688 +
+        36747200 +
+        159072384 +
+        418674324 +
+        86166664 +
+        72422108 +
+        517448 +
+        8729640 +
+        370935584,
+    license: 'CC-BY-4.0 (Magenta RealTime, Google DeepMind)',
+    extraFiles: [
+      ModelFile(
+        'mrt2_small_depth_frame_b1_dyn8.tflite',
+        '$_mrtUrl/mrt2_small_depth_frame_b1_dyn8.tflite',
+        36747200,
+      ),
+      ModelFile(
+        'spectrostream_decoder_step_v3.tflite',
+        '$_mrtUrl/spectrostream_decoder_step_v3.tflite',
+        159072384,
+      ),
+      ModelFile(
+        'musiccoca/text_encoder.tflite',
+        '$_musicCocaUrl/text_encoder.tflite',
+        418674324,
+      ),
+      ModelFile(
+        'musiccoca/mapper.tflite',
+        '$_musicCocaUrl/mapper.tflite',
+        86166664,
+      ),
+      ModelFile(
+        'musiccoca/pretrained_vector_quantizer.tflite',
+        '$_musicCocaUrl/pretrained_vector_quantizer.tflite',
+        72422108,
+      ),
+      ModelFile('musiccoca/spm.model', '$_musicCocaUrl/spm.model', 517448),
+      ModelFile(
+        'musiccoca/audio_preprocessor.tflite',
+        '$_musicCocaUrl/audio_preprocessor.tflite',
+        8729640,
+        optional: true,
+      ),
+      ModelFile(
+        'musiccoca/music_encoder.tflite',
+        '$_musicCocaUrl/music_encoder.tflite',
+        370935584,
+        optional: true,
+      ),
+    ],
+  );
+
+  static final all = <ModelSpec>[
+    realEsrganX4v3,
+    kokoro82m,
+    qwen3Tts06b,
+    mrt2Small,
+  ];
 }

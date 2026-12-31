@@ -721,6 +721,20 @@ class GraphSignature {
     }
   }
 
+  /// Resets the inputs [names] to zeros, including device-resident state
+  /// whose buffers were swapped in by [bindState]: the next [invoke]
+  /// uploads zeros (or the zeroed host view) once more.
+  void zeroInputs(List<String> names) {
+    for (final n in names) {
+      final t = input(n);
+      final mirror = t._data;
+      if (mirror != null) {
+        mirror.asTypedList(t.spec.bytes).fillRange(0, t.spec.bytes, 0);
+      }
+      t._uploaded = false;
+    }
+  }
+
   /// Moves the state held in this signature's inputs [names] to the
   /// same-named inputs of [next], once. Use it when the state is carried by
   /// [bindState] (so [pipeTo] can't also be linked, it would swap the same
