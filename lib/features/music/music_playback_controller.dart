@@ -130,6 +130,10 @@ class MusicPlaybackController {
 
   String? error;
 
+  /// Result of the last playback task, with its time profile, once it ended
+  /// (after [unload] or a render).
+  PlayStats? lastPlayStats;
+
   WorkerClient? _client;
   MusicAudio? _audio;
   Future<void>? _playFuture;
@@ -171,6 +175,9 @@ class MusicPlaybackController {
     _state.value = MusicSessionState.loading;
     final audio = MusicAudio.create();
     _audio = audio;
+    // A fresh native object counts underruns from zero again.
+    _underrunBase = (0, 0);
+    _lastUnderrunFrames = 0;
     try {
       audio
         ..paused = true
@@ -194,7 +201,7 @@ class MusicPlaybackController {
         // right away; another use case taking the worker evicts this session.
         _playFuture = client
             .run(play, onProgress: _onProgress)
-            .then<void>((_) {}, onError: _playEnded);
+            .then<void>((s) => lastPlayStats = s, onError: _playEnded);
         return r;
       });
       _poll = Timer.periodic(
@@ -462,7 +469,7 @@ class MusicPlaybackController {
     await client.exclusive(() async {
       _playFuture = client
           .run(play, onProgress: _onProgress)
-          .then<void>((_) {}, onError: _playEnded);
+          .then<void>((s) => lastPlayStats = s, onError: _playEnded);
     });
     audio.paused = !_wantPlay;
     _state.value = _wantPlay

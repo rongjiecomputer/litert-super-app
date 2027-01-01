@@ -72,11 +72,12 @@ class MrtModelPaths {
 }
 
 /// Where each graph runs and which graph arrangement is used. Defaults are the
-/// fastest set that fits a 3 GB GTX 1050 (WebGPU): temporal + `depth_frame`
-/// in dynamic-range int8 and the decoder on the GPU, about 35 ms/frame.
+/// fastest set measured on a 3 GB GTX 1050 (WebGPU): the fused frame graph in
+/// dynamic-range int8 and the decoder on the GPU, about 32 ms/frame
+/// (`depth_frame` about 34, split fp32 about 111).
 class MrtOptions {
   const MrtOptions({
-    this.mode = MrtGeneratorMode.depthFrame,
+    this.mode = MrtGeneratorMode.fused,
     this.temporal = AcceleratorKind.gpu,
     this.depth = AcceleratorKind.cpu,
     this.depthFrame = AcceleratorKind.gpu,
@@ -85,7 +86,9 @@ class MrtOptions {
     this.precision = MrtPrecision.dyn8,
     this.fp16 = false,
     this.cpuThreads = 8,
-    this.musicCoca = const InferenceOptions(accelerator: AcceleratorKind.cpu),
+    // GPU puts only MusicCoca.defaultGpuGraphs (text and music encoders) on
+    // the GPU: a CPU text encode (~700 ms) outlasts even the 8192-frame ring.
+    this.musicCoca = const InferenceOptions(accelerator: AcceleratorKind.gpu),
   });
 
   final MrtGeneratorMode mode;

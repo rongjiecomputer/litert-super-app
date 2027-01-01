@@ -21,6 +21,7 @@ void main() {
     a = MusicAudio.create();
     // A single unity-gain, fully faded-in path for exact comparisons.
     a.paused = false;
+    a.seti(MrtCtl.state, PlaybackPhase.playing.index);
   });
   tearDown(() => a.dispose());
 
@@ -83,6 +84,13 @@ void main() {
     expect(a.geti(MrtCtl.underrunEvents), greaterThanOrEqualTo(1));
     expect(a.geti(MrtCtl.underrunFrames) - before, 700);
     expect(a.available, 0);
+  });
+
+  test('silence before the session is playing is not a dropout', () {
+    a.seti(MrtCtl.state, PlaybackPhase.priming.index);
+    a.render(4800);
+    expect(a.geti(MrtCtl.underrunEvents), 0);
+    expect(a.geti(MrtCtl.underrunFrames), 0);
   });
 
   test('paused is silent, keeps the ring and counts no underrun', () {

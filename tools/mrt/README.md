@@ -1,3 +1,28 @@
+# 2027-01-01 update: measurements on the rebuilt LiteRT runtime (no contract change)
+
+With the rebuilt `libLiteRt`/WebGPU accelerator every v2 graph is 100% on the GPU, and the fused graph no
+longer drops the temporal half to the CPU. GTX 1050, device-resident state, median ms per frame:
+
+| Graph (dyn8 = `*_dyn8.tflite`, the files the app loads) | ops on GPU | ms |
+|---|---|---|
+| `temporal_b1_dyn8` | 1240/1240 | 11.0 |
+| `depth_frame_b1_dyn8` | 1625/1625 | 10.7 |
+| temporal + depth_frame (split) | | 21.7 |
+| **`fused_b1_dyn8`** | 2864/2864 | **19.4-19.8** |
+| `temporal_b1` fp32 | 1240/1240 | 22.9 |
+
+`fused_b1_dyn8.tflite` is the fastest generator path (~2 ms under the split pair, one dispatch chain).
+Experiments kept in the source (all parity-checked, same I/O contract, none faster, so the shipped files
+are unchanged): one-hot sampler + folded adapter/embedding tables (`depth_frame` without
+ARG_MAX/EMBEDDING_LOOKUP), sink slots inside the K/V concat with rank-3 caches (-208 temporal ops), FC-based
+RMSNorm (`MRT_NORM_FC=1`), folded pre-norm scales (`MRT_FOLD_SCALE=1`, worse int8 quality: ctx cosine 0.990
+vs 0.998). With ~2-3 us of GPU time per op saved, 17% fewer ops moved temporal by < 0.3 ms. Ablations
+(temporal dyn8): no FFN -1.9 ms, no attention math -1.6 ms, state copies + invoke floor ~2 ms, weights int8 vs fp32
+-12 ms: the remaining cost is weight traffic and per-layer projections, not op count. `MRT_ABL=noffn|noattn|nolayers|nosamp`
+builds timing ablations only.
+
+---
+
 # CONTRACT v2 (WebGPU-friendly layouts) - supersedes the v1 interfaces below
 
 Changed on 2026-12-30 after the WebGPU benchmark. v1 exports are kept as `*_v1.tflite`; every other

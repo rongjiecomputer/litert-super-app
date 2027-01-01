@@ -109,9 +109,16 @@ class PlayStats {
     required this.frames,
     required this.resets,
     required this.wallMs,
+    this.profile = const {},
   });
   final int frames, resets;
   final double wallMs;
+
+  /// Where the loop spent its time: `<stage>_ms` totals, `<stage>_n` counts
+  /// and `<stage>_max` worst cases for `gen` (frame generation), `apply`
+  /// (prompt updates; `text`, `mapper` and `quant` are its MusicCoCa stages),
+  /// `sleep` (waiting for ring space or paused) and `prime` (reset bursts).
+  final Map<String, double> profile;
 }
 
 // ---- Task -------------------------------------------------------------------
@@ -200,6 +207,21 @@ class _PlayLoop {
   final _times = Float64List(_frameWindow);
   var _timeCount = 0;
   final _inbox = <SetPromptsCommand>[];
+  final _profile = <String, double>{};
+  List<double>? _appliedWeights;
+
+  void _prof(String stage, double ms) {
+    _profile['${stage}_ms'] = (_profile['${stage}_ms'] ?? 0) + ms;
+    _profile['${stage}_n'] = (_profile['${stage}_n'] ?? 0) + 1;
+    if (ms > (_profile['${stage}_max'] ?? 0)) _profile['${stage}_max'] = ms;
+  }
+
+  Future<void> _sleepFor(Duration d) async {
+    final sw = Stopwatch()..start();
+    await Future<void>.delayed(d);
+    _prof('sleep', sw.elapsedMicroseconds / 1000);
+  }
+
   final _recordInbox = <RecordCommand>[];
 
   /// Recording tee: written from the generating loop (never the audio
@@ -230,6 +252,7 @@ class _PlayLoop {
       frames: _frames,
       resets: _resets,
       wallMs: wall.elapsedMicroseconds / 1000,
+      profile: Map.of(_profile),
     );
   }
 
@@ -249,7 +272,7 @@ class _PlayLoop {
 
       if (audio.paused) {
         _phase(PlaybackPhase.paused);
-        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await _sleepFor(const Duration(milliseconds: 10));
         continue;
       }
       if (_needReset) {
@@ -272,7 +295,11 @@ class _PlayLoop {
         _tee(frame);
       } else {
         _pending = frame;
-        await Future<void>.delayed(_sleep);
+        // Sleep until about when the consumer will have made room, not a
+        // fixed tick: over-sleeping eats the little slack a small buffer has.
+        final missing = mrtFrameSamples - audio.free();
+        final ms = (missing * 1000 ~/ mrtSampleRate) - 1;
+        await _sleepFor(Duration(milliseconds: ms.clamp(1, 10)));
       }
     }
   }
@@ -358,8 +385,24 @@ class _PlayLoop {
     if (wGen != _seenWeightsGen) {
       _seenWeightsGen = wGen;
       // Re-blends cached embeddings; no encoder runs for a weight change.
-      if (_slots.isNotEmpty) _promptsDirty = true;
+      // Changes too small to move the blend are skipped: each re-blend costs
+      // a quantizer run (~6 ms on the CPU) out of the 40 ms frame budget.
+      if (_slots.isNotEmpty && _weightsMoved()) _promptsDirty = true;
     }
+  }
+
+  static const _minWeightStep = 0.004;
+
+  /// Whether the weights differ noticeably from those last applied (always
+  /// true after a content change).
+  bool _weightsMoved() {
+    final last = _appliedWeights;
+    if (last == null || last.length != _slots.length) return true;
+    for (var i = 0; i < last.length; i++) {
+      final w = i < MrtCtl.weightCount ? audio.weight(i) : 0;
+      if ((w - last[i]).abs() >= _minWeightStep) return true;
+    }
+    return false;
   }
 
   void _applyPrompts() {
@@ -369,7 +412,20 @@ class _PlayLoop {
       for (var i = 0; i < _slots.length; i++)
         _withWeight(_slots[i], i < MrtCtl.weightCount ? audio.weight(i) : 0),
     ];
+    _appliedWeights = [for (final s in slots) s.weight];
     audio.seti(MrtCtl.encoding, 1);
+    if (_resetAfterPrompts && !audio.paused) {
+      // The reset that follows will silence the output anyway; do it before
+      // the encode stalls generation so that stall isn't heard as a dropout.
+      _phase(PlaybackPhase.priming);
+      audio.seti(MrtCtl.priming, 1);
+    }
+    final coca = switch (source) {
+      MrtFrameSource(:final engine) => engine.musicCoca,
+      _ => null,
+    };
+    final encodes0 = coca?.textEncodeCount ?? 0;
+    final sw = Stopwatch()..start();
     try {
       final r = source.setPrompts(
         slots,
@@ -386,10 +442,18 @@ class _PlayLoop {
         ];
       }
       ctx.progress(PromptsResolved(generation, r, null));
-      if (_resetAfterPrompts) _needReset = true;
     } catch (e) {
       ctx.progress(PromptsResolved(generation, null, '$e'));
     } finally {
+      _prof('apply', sw.elapsedMicroseconds / 1000);
+      if (coca != null) {
+        if (coca.textEncodeCount != encodes0) {
+          _prof('text', coca.lastMs['text_encoder'] ?? 0);
+          _prof('mapper', coca.lastMs['mapper'] ?? 0);
+        }
+        _prof('quant', coca.lastMs['quantizer'] ?? 0);
+      }
+      if (_resetAfterPrompts) _needReset = true;
       _resetAfterPrompts = false;
       audio.seti(MrtCtl.encoding, 0);
       audio.addi(MrtCtl.promptsApplied);
@@ -401,6 +465,7 @@ class _PlayLoop {
   /// physical ring: a small virtual capacity would hold only one frame, and
   /// the head start is what hides the first slow frames.
   Future<void> _resetAndPrime() async {
+    final primeSw = Stopwatch()..start();
     _phase(PlaybackPhase.priming);
     _pending = null;
     audio.seti(MrtCtl.priming, 1);
@@ -416,11 +481,12 @@ class _PlayLoop {
       // take a few ms to show up.
       while (!audio.write(frame, physical: true)) {
         await ctx.checkpoint();
-        await Future<void>.delayed(_sleep);
+        await _sleepFor(_sleep);
       }
       _tee(frame);
       written++;
     }
+    _prof('prime', primeSw.elapsedMicroseconds / 1000);
     _resets++;
     audio.addi(MrtCtl.resetsDone);
     audio.seti(MrtCtl.priming, 0);
@@ -430,6 +496,7 @@ class _PlayLoop {
     final sw = Stopwatch()..start();
     final f = source.generateFrame();
     final ms = sw.elapsedMicroseconds / 1000;
+    _prof('gen', ms);
     _times[_frames % _frameWindow] = ms;
     if (_timeCount < _frameWindow) _timeCount++;
     _frames++;

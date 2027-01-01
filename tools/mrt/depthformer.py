@@ -24,7 +24,10 @@ import torch.nn.functional as F
 # precision pass may use.
 # Folding the pre-norm scales into the next linear saves one op per norm but makes the int8 per-channel
 # weight quantization coarser; MRT_FOLD_SCALE=0 keeps them as a separate multiply.
-FOLD_SCALE = os.environ.get('MRT_FOLD_SCALE', '1') == '1'
+FOLD_SCALE = os.environ.get('MRT_FOLD_SCALE', '0') == '1'
+# FC-based mean(x^2)+eps (saves an op) was not faster on WebGPU (a 1-output FC is a slow kernel).
+NORM_FC = os.environ.get('MRT_NORM_FC', '0') == '1'
+_ABL = os.environ.get('MRT_ABL', '')  # timing ablations only, never for shipped graphs
 NEG = -30000.0
 _R_SOFTPLUS_0 = 1.442695041  # 1 / softplus(0), baked into the reference query scale
 
@@ -84,7 +87,10 @@ class RMSNorm(nn.Module):
     self.register_buffer('eps_b', torch.full((1,), 1e-6))
 
   def forward(self, x):
-    y = x * torch.rsqrt(F.linear(x * x, self.mean_w, self.eps_b))
+    if NORM_FC:
+      y = x * torch.rsqrt(F.linear(x * x, self.mean_w, self.eps_b))
+    else:
+      y = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6)
     return y * self.scale if self.scaled else y
 
 
@@ -134,25 +140,34 @@ class TemporalLayer(nn.Module):
     self.ffn2 = nn.Linear(s.t_ffn, d)
 
   def forward(self, x, enc, sk, sv, ck, cv, mask_add):
-    """x [B,1,D]; enc [B,1,E]; sk/sv/ck/cv [B,H,W,Dh] windows; mask_add [1,1,1,W+1]."""
+    """x [B,1,D]; enc [B,1,E]; sk/sv/ck/cv [B*H,W,Dh] windows (rank 3: no layer reshapes);
+    mask_add [1,1,W+2]: 0 for the sink slot, then the window mask. The sink key/value sit in the
+    same concatenation as the window, so attention is one matmul/softmax/matmul."""
     s, B = self.s, x.shape[0]
     h, dh = s.t_heads, s.head_dim
-    hd = h * dh
+    heads = lambda y: y.reshape(B * h, 1, dh)  # [B,1,H*Dh] -> [B*H,1,Dh] keeps (b,h) order
+    sink = lambda c: c if B == 1 else c.repeat(B, 1, 1)
     xn = self.sa_pre(x)
-    q, k, v = self.sa_q(xn), self.sa_k(xn), self.sa_v(xn)
-    q, k, v = _heads(q, h, dh), _heads(k, h, dh), _heads(v, h, dh)
-    K, V = torch.cat([sk, k], 2), torch.cat([sv, v], 2)
-    x = x + self.sa_post(self.sa_out(_merge(attend(q, K, V, mask_add, self.sa_sink_k, self.sa_sink_v))))
-    new_sk, new_sv = K[:, :, 1:], V[:, :, 1:]
+    q, k, v = heads(self.sa_q(xn)), heads(self.sa_k(xn)), heads(self.sa_v(xn))
+    K = torch.cat([sink(self.sa_sink_k), sk, k], 1)
+    V = torch.cat([sink(self.sa_sink_v), sv, v], 1)
+    x = x + self.sa_post(self.sa_out(_attn3(q, K, V, mask_add, B, h, dh)))
+    new_sk, new_sv = K[:, 2:], V[:, 2:]
 
-    q = _heads(self.ca_q(self.ca_pre(x)), h, dh)
-    k, v = self.ca_k(enc), self.ca_v(enc)
-    K, V = torch.cat([ck, _heads(k, h, dh)], 2), torch.cat([cv, _heads(v, h, dh)], 2)
-    x = x + self.ca_post(self.ca_out(_merge(attend(q, K, V, mask_add, self.ca_sink_k, self.ca_sink_v))))
-    new_ck, new_cv = K[:, :, 1:], V[:, :, 1:]
+    q = heads(self.ca_q(self.ca_pre(x)))
+    K = torch.cat([sink(self.ca_sink_k), ck, heads(self.ca_k(enc))], 1)
+    V = torch.cat([sink(self.ca_sink_v), cv, heads(self.ca_v(enc))], 1)
+    x = x + self.ca_post(self.ca_out(_attn3(q, K, V, mask_add, B, h, dh)))
+    new_ck, new_cv = K[:, 2:], V[:, 2:]
 
-    x = x + self.ffn_post(self.ffn2(F.gelu(self.ffn1(self.ffn_pre(x)), approximate='tanh')))
+    if 'noffn' not in _ABL:
+      x = x + self.ffn_post(self.ffn2(F.gelu(self.ffn1(self.ffn_pre(x)), approximate='tanh')))
     return x, new_sk, new_sv, new_ck, new_cv
+
+
+def _attn3(q, K, V, mask_add, B, h, dh):
+  p = torch.softmax(torch.matmul(q, K.transpose(-1, -2)) + mask_add, dim=-1)
+  return torch.matmul(p, V).reshape(B, 1, h * dh)
 
 
 class DepthLayer(nn.Module):
@@ -256,15 +271,21 @@ class Depthformer(nn.Module):
     s = self.spec
     enc = self.encode(cond, cfg_scales)
     x = self.embed(prev_codes.long()).mean(1, keepdim=True).expand(cond.shape[0], 1, s.t_dim)
-    mask_add = mask.reshape(1, 1, 1, -1)
+    mask_add = torch.cat([torch.zeros(1, 1), mask], 1).reshape(1, 1, -1)  # sink slot is always visible
     B, H, W, Dh = cond.shape[0], s.t_heads, s.window, s.head_dim
-    win = lambda st, i: st[i:i + 1].reshape(B, H, W, Dh)
-    flat = lambda w: w.reshape(1, B * H, W, Dh)
+    BH = B * H
+    flat = lambda st: st.reshape(s.t_layers * BH, W, Dh)
+    self_k, self_v, cross_k, cross_v = flat(self_k), flat(self_v), flat(cross_k), flat(cross_v)
+    win = lambda st, i: st[i * BH:(i + 1) * BH]
     sks, svs, cks, cvs = [], [], [], []
     for i, layer in enumerate(self.temporal):
-      x, a, b, c, d = layer(x, enc, win(self_k, i), win(self_v, i), win(cross_k, i), win(cross_v, i), mask_add)
-      sks.append(flat(a)); svs.append(flat(b)); cks.append(flat(c)); cvs.append(flat(d))
-    return x[:, 0], torch.cat(sks, 0), torch.cat(svs, 0), torch.cat(cks, 0), torch.cat(cvs, 0)
+      if 'nolayers' in _ABL:
+        a, b, c, d = win(self_k, i), win(self_v, i), win(cross_k, i), win(cross_v, i)
+      else:
+        x, a, b, c, d = layer(x, enc, win(self_k, i), win(self_v, i), win(cross_k, i), win(cross_v, i), mask_add)
+      sks.append(a); svs.append(b); cks.append(c); cvs.append(d)
+    out = lambda parts: torch.cat(parts, 0).reshape(s.t_layers, BH, W, Dh)
+    return x[:, 0], out(sks), out(svs), out(cks), out(cvs)
 
   # ------------------------------------------------------------------ depth step (split graph)
   def depth_step(self, context, prev_code, level_onehot, level_mask, depth_k, depth_v):
@@ -359,10 +380,13 @@ def sample_level_onehot(logits, scales, gumbel, temperature, top_k, iota):
   for i in range(1, logits.shape[0]):
     c = c + scales[i - 1] * (logits[0:1] - logits[i:i + 1])
   n = c.shape[-1]
-  count = (c.reshape(1, n, 1) <= c.reshape(1, 1, n)).float().sum(-1)
-  kk = torch.clamp(top_k, 1.0, float(n)).reshape(1, 1)
-  kth = torch.where(count >= kk, c, torch.full_like(c, NEG)).max(-1, keepdim=True).values
-  v = torch.where(c >= kth, c, torch.full_like(c, NEG)) + gumbel * temperature
+  if 'nosamp' in _ABL:
+    v = c + gumbel * temperature
+  else:
+    count = (c.reshape(1, n, 1) <= c.reshape(1, 1, n)).float().sum(-1)
+    kk = torch.clamp(top_k, 1.0, float(n)).reshape(1, 1)
+    kth = torch.where(count >= kk, c, torch.full_like(c, NEG)).max(-1, keepdim=True).values
+    v = torch.where(c >= kth, c, torch.full_like(c, NEG)) + gumbel * temperature
   oh = (v >= v.max(-1, keepdim=True).values).float()
   return oh, (oh * iota).sum(-1)
 

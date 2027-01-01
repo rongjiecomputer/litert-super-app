@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models/model_catalog.dart';
 import '../core/models/model_spec.dart';
+import '../features/music/collider/collider_page.dart';
 import '../features/tts/tts_page.dart';
 import '../features/upscale/image_workspace.dart';
 import '../features/upscale/upscale_page.dart';
@@ -67,6 +68,18 @@ final useCases = <UseCase>[
     models: [ModelCatalog.kokoro82m, ModelCatalog.qwen3Tts06b],
     tags: const ['Audio', 'Speech'],
     builder: (_) => const TtsPage(),
+  ),
+  UseCase(
+    id: 'collider',
+    title: 'Collider',
+    summary:
+        'Magenta RealTime 2: blend up to six text or audio prompts by moving '
+        'a listener around a 2D surface, generated live in 48 kHz stereo.',
+    icon: Icons.bubble_chart_outlined,
+    selectedIcon: Icons.bubble_chart,
+    models: [ModelCatalog.mrt2Small],
+    tags: const ['Audio', 'Music'],
+    builder: (_) => const ColliderPage(),
   ),
   const UseCase(
     id: 'segmentation',

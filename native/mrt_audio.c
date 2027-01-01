@@ -95,6 +95,7 @@ static inline uint32_t mrt_f_to_bits(float f) {
 #define MRT_CTL_CELLS 64
 #define MRT_NOTE_QUEUE 512u
 #define MRT_SAMPLE_RATE 48000
+#define MRT_STATE_PLAYING 2  // PlaybackPhase.playing in Dart
 
 // Cell indices; mirrored by `MrtCtl` in lib/features/music/audio/.
 enum {
@@ -218,7 +219,9 @@ static void mrt_render(MrtAudio* a, float* out, uint32_t frames) {
     mrt_store(&r->read_pos, rp + n);
     if (n < frames) {
       memset(out + 2 * n, 0, (size_t)(frames - n) * 2 * sizeof(float));
-      if (!muted) {
+      // Only a running session can drop out: before the first frame is ready
+      // (load, priming, resume) silence is expected, not a dropout.
+      if (!muted && mrt_load(&a->ctl.cells[CTL_STATE]) == MRT_STATE_PLAYING) {
         mrt_add(&a->ctl.cells[CTL_UNDERRUN_EVENTS], 1);
         mrt_add(&a->ctl.cells[CTL_UNDERRUN_FRAMES], frames - n);
       }

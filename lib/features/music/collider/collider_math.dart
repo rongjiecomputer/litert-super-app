@@ -166,11 +166,7 @@ void advanceBall(Ball b, double rawDt, double globalSpeed, Rect bounds) {
 /// Pairwise elastic collisions of equal-mass [balls]. A [dragged] ball is an
 /// immovable wall of zero velocity; stationary balls that get hit start
 /// moving.
-void resolveCollisions(
-  List<Ball> balls,
-  Ball? dragged,
-  double globalSpeed, {
-}) {
+void resolveCollisions(List<Ball> balls, Ball? dragged, double globalSpeed) {
   final n = balls.length;
   final x = [for (final b in balls) b.x], y = [for (final b in balls) b.y];
   final vx = [
