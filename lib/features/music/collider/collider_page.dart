@@ -47,7 +47,8 @@ class _ColliderPageState extends State<ColliderPage> {
   late final MusicPlaybackController music;
   late final ColliderController c;
   late final ColliderModelLocation location;
-  late final List<String> missing;
+  late final MrtOptions _options;
+  late List<String> missing;
   final _scaffold = GlobalKey<ScaffoldState>();
   StreamSubscription<String>? _notices;
   final _recClock = Stopwatch();
@@ -58,15 +59,15 @@ class _ColliderPageState extends State<ColliderPage> {
     super.initState();
     final s = AppServices.instance;
     location = ColliderModelLocation.resolve();
-    final options = location.options();
-    missing = location.missing(options);
+    _options = location.options();
+    missing = location.missing(_options);
     music = MusicPlaybackController(
       paths: location.paths,
       label: 'Collider',
-      options: options,
+      options: _options,
       loadTaskFactory: () => ColliderLoadTask(
         location.paths,
-        options,
+        _options,
         p.join(s.paths.cache, 'music', 'musiccoca_text.bin'),
         allSuggestions,
       ),
@@ -80,11 +81,27 @@ class _ColliderPageState extends State<ColliderPage> {
     _notices = c.notices.listen(_snack);
     if (missing.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    } else {
+      // The shell keeps this page alive, so a download finished on the Models
+      // page must be noticed here instead of only at the next app start.
+      s.models.addListener(_modelsChanged);
+    }
+  }
+
+  void _modelsChanged() {
+    if (!mounted || missing.isEmpty) return;
+    final now = location.missing(_options);
+    if (now.length == missing.length) return;
+    setState(() => missing = now);
+    if (now.isEmpty) {
+      AppServices.instance.models.removeListener(_modelsChanged);
+      _load();
     }
   }
 
   @override
   void dispose() {
+    AppServices.instance.models.removeListener(_modelsChanged);
     _notices?.cancel();
     _recTimer?.cancel();
     c.dispose();
@@ -322,9 +339,7 @@ class _ColliderPageState extends State<ColliderPage> {
               SelectableText(f, style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
             Text(
-              'Download "Magenta RealTime 2 small" from the Models page, or '
-              'for development set MRT_MODEL_DIR to a folder with the '
-              'converted files (e.g. tools/mrt/.out) and restart the app.',
+              'Download "Magenta RealTime 2 small" from the Models page.',
               style: theme.textTheme.bodySmall,
             ),
           ],
