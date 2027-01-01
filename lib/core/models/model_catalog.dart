@@ -97,6 +97,11 @@ abstract final class ModelCatalog {
 
   static const _qwenHf =
       'https://huggingface.co/litert-community/Qwen3-TTS-12Hz-0.6B-Base/resolve/main/legacy';
+  // Voice-cloning encoders converted from Qwen/Qwen3-TTS-12Hz-0.6B-Base and
+  // Qwen/Qwen3-TTS-Tokenizer-12Hz (Apache-2.0); the litert-community repo
+  // does not ship them. Built by tools/tts/export_qwen3_*_encoder.py.
+  static const _qwenEncodersUrl =
+      'https://huggingface.co/rjxl/qwen3-tts-0.6b-encoders-litert/resolve/main';
   static const _qwenBundleUrl =
       'https://huggingface.co/litert-community/Qwen3-TTS-12Hz-0.6B-Base/resolve/main/qwen3_tts_int8_v2.litertlm';
 
@@ -105,19 +110,21 @@ abstract final class ModelCatalog {
   /// bundle is never stored), the host tables and tokenizer come from the
   /// repo's `legacy/` folder (half the size of the bundle's embedding
   /// graphs), driven by a Dart port of the reference host loop.
-  /// `speaker_encoder.tflite` (voice cloning) is optional: it is produced by
-  /// tools/tts/export_qwen3_speaker_encoder.py and imported in the app, as is
-  /// `codec_encoder.tflite` (cloning with a reference transcript).
+  /// `speaker_encoder.tflite` (voice cloning) and `codec_encoder.tflite`
+  /// (cloning with a reference transcript) come from the
+  /// rjxl/qwen3-tts-0.6b-encoders-litert repo; they can also be built with
+  /// tools/tts/export_qwen3_*_encoder.py and imported in the app.
   static final qwen3Tts06b = ModelSpec(
     id: 'qwen3-tts-0.6b',
     name: 'Qwen3-TTS 12Hz 0.6B Base (TTS)',
     description:
         'Multilingual TTS (10 languages), 24 kHz. INT8 talker (runs on the '
         'GPU) and MTP, FP32 codec decoder, host-side tokenizer, sampling and '
-        'embeddings. Voice cloning via speaker x-vectors.',
+        'embeddings. Voice cloning from audio, with or without a transcript.',
     hfRepo: 'litert-community/Qwen3-TTS-12Hz-0.6B-Base',
     fileName: 'talker.tflite',
-    approxBytes: 462299408 + 111390816 + 459643920 + 734435276,
+    approxBytes:
+        462299408 + 111390816 + 459643920 + 734435276 + 35877120 + 220361680,
     license: 'Apache-2.0',
     bundle: ModelBundle(_qwenBundleUrl, 2444070912, [
       const BundleEntry(
@@ -169,11 +176,16 @@ abstract final class ModelCatalog {
         '$_qwenHf/voices/demo_speaker.npy',
         4224,
       ),
-      // Built locally by tools/tts/export_qwen3_speaker_encoder.py.
-      ModelFile('speaker_encoder.tflite', '', 0, optional: true),
-      // Built locally by tools/tts/export_qwen3_codec_encoder.py; only needed
-      // to clone a voice from audio plus its transcript.
-      ModelFile('codec_encoder.tflite', '', 0, optional: true),
+      ModelFile(
+        'speaker_encoder.tflite',
+        '$_qwenEncodersUrl/speaker_encoder.tflite',
+        35877120,
+      ),
+      ModelFile(
+        'codec_encoder.tflite',
+        '$_qwenEncodersUrl/codec_encoder.tflite',
+        220361680,
+      ),
     ],
   );
 

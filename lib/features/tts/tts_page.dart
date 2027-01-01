@@ -437,18 +437,17 @@ class _TtsPageState extends State<TtsPage> {
           if (!c.hasSpeakerEncoder)
             _encoderMissing(
               theme,
-              'Cloning needs speaker_encoder.tflite, which the LiteRT '
-              'conversion does not ship. Build it once with '
-              'tools/tts/export_qwen3_speaker_encoder.py (Linux/macOS/WSL), '
-              'then import it here.',
+              'Cloning needs speaker_encoder.tflite. Download the Qwen3-TTS '
+              'model again from Models to get it, or import your own build '
+              '(tools/tts/export_qwen3_speaker_encoder.py).',
               c.importSpeakerEncoder,
             ),
           if (transcript && !c.hasCodecEncoder)
             _encoderMissing(
               theme,
-              'Cloning with a transcript needs codec_encoder.tflite. Build it '
-              'once with tools/tts/export_qwen3_codec_encoder.py '
-              '(Linux/macOS/WSL), then import it here.',
+              'Cloning with a transcript needs codec_encoder.tflite. Download '
+              'the Qwen3-TTS model again from Models to get it, or import '
+              'your own build (tools/tts/export_qwen3_codec_encoder.py).',
               c.importCodecEncoder,
             ),
           DropTarget(

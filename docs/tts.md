@@ -49,8 +49,8 @@ Qwen3's bundle graphs: talker `prefill_32`/`decode`, MTP `mtp_step` + `head_0..1
 
 ## Qwen3 voice cloning
 
-- Needs `speaker_encoder.tflite`, built by `tools/tts/export_qwen3_speaker_encoder.py`. It needs `litert-torch`, which has no Windows wheels, so run it on Linux/macOS/WSL.
-- Cloning with a reference transcript (ICL, upstream `x_vector_only_mode=False`) also needs `codec_encoder.tflite` (`tools/tts/export_qwen3_codec_encoder.py`, same WSL requirement; `samples_<N>` buckets of 4/8 s, causal so the app zero-pads and keeps `ceil(n/1920)` frames).
+- Needs `speaker_encoder.tflite`, downloaded with the model from `rjxl/qwen3-tts-0.6b-encoders-litert` (or built by `tools/tts/export_qwen3_speaker_encoder.py`). Building needs `litert-torch`, which has no Windows wheels, so run it on Linux/macOS/WSL.
+- Cloning with a reference transcript (ICL, upstream `x_vector_only_mode=False`) also needs `codec_encoder.tflite` (same repo, or `tools/tts/export_qwen3_codec_encoder.py`, same WSL requirement; `samples_<N>` buckets of 4/8 s, causal so the app zero-pads and keeps `ceil(n/1920)` frames).
 - The talker graphs are unchanged: `Qwen3TtsEngine._buildPrompt` replaces the `first text token + codec_bos` row by the ICL block (`combineIcl` in `qwen3_icl.dart`: ref text + target text summed with `[codec_bos] + ref frame embeddings`). Synthesis seeds the codec window list with the ref frames (`emitted` starts after them) so the decoder has real left context and the reference is never emitted.
 - A voice's reference lives in `voices/cloned/<name>.icl.json`.
 - The ICL prompt is up to ~110 rows, so `_runPrefill` chains `prefill_32` chunks: it uses `bindState` for chunk-to-chunk KV and `handOffInputs` once into `decode` (not `pipeTo`, which would swap after every chunk).

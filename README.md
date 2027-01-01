@@ -126,7 +126,9 @@ The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-e
   learning). The transcript mode follows the speaker's delivery more closely
   but needs a reference of at most 8 s whose transcript matches word for word;
   it costs a longer prefill per sentence. The LiteRT repo ships neither
-  encoder, so build them once:
+  encoder, so the app downloads converted ones with the model from
+  [rjxl/qwen3-tts-0.6b-encoders-litert](https://huggingface.co/rjxl/qwen3-tts-0.6b-encoders-litert)
+  (Apache-2.0, derived from the Qwen repos). To rebuild them yourself:
 
   ```sh
   # Linux/macOS (on Windows: inside WSL). litert-torch has no Windows wheels.
@@ -139,7 +141,7 @@ The Kokoro-tts on WebGPU needs a [LiteRT bug fix](https://github.com/google-ai-e
   The script downloads only the encoder weights (about 18 MB, using HTTP range
   requests on `Qwen/Qwen3-TTS-12Hz-0.6B-Base`). It exports fixed 3/6/10 s
   signatures and checks the result against PyTorch. Import the file from the
-  "Clone a voice" card, or copy it to
+  "Clone a voice" card (replacing the download), or copy it to
   `~/.litert-lm/models/qwen3-tts-0.6b/speaker_encoder.tflite`.
 
   The transcript mode also needs the speech-tokenizer encoder (the codec
@@ -283,4 +285,4 @@ multi-graph TTS pipelines, load a `WorkerEngine` into the worker instead
 
 ## License
 
-App code: MIT (see `LICENSE`). Models keep their own licenses; the Magenta RealTime 2 conversion is CC-BY-4.0, derived from Google DeepMind's [google/magenta-realtime-2](https://huggingface.co/google/magenta-realtime-2) (see [rjxl/magenta-realtime-2-litert](https://huggingface.co/rjxl/magenta-realtime-2-litert)).
+App code: MIT (see `LICENSE`). Models keep their own licenses; the Qwen3-TTS encoders are Apache-2.0, derived from [Qwen/Qwen3-TTS-12Hz-0.6B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base) and [Qwen/Qwen3-TTS-Tokenizer-12Hz](https://huggingface.co/Qwen/Qwen3-TTS-Tokenizer-12Hz); the Magenta RealTime 2 conversion is CC-BY-4.0, derived from Google DeepMind's [google/magenta-realtime-2](https://huggingface.co/google/magenta-realtime-2) (see [rjxl/magenta-realtime-2-litert](https://huggingface.co/rjxl/magenta-realtime-2-litert)).
