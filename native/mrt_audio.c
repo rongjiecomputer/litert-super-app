@@ -130,6 +130,7 @@ enum {
   CTL_CALLBACKS,
   CTL_FRAMES_PLAYED,
   CTL_PROMPTS_APPLIED,
+  CTL_SOLO,           // i32, UI -> worker: Jam's Solo mode
   CTL_USED
 };
 

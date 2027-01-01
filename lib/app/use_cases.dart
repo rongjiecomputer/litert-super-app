@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models/model_catalog.dart';
 import '../core/models/model_spec.dart';
 import '../features/music/collider/collider_page.dart';
+import '../features/music/jam/jam_page.dart';
 import '../features/tts/tts_page.dart';
 import '../features/upscale/image_workspace.dart';
 import '../features/upscale/upscale_page.dart';
@@ -68,6 +69,19 @@ final useCases = <UseCase>[
     models: [ModelCatalog.kokoro82m, ModelCatalog.qwen3Tts06b],
     tags: const ['Audio', 'Speech'],
     builder: (_) => const TtsPage(),
+  ),
+  UseCase(
+    id: 'jam',
+    title: 'Jam',
+    summary:
+        'Magenta RealTime 2: play along on the computer keyboard, an on-screen '
+        'piano or a MIDI keyboard and the model jams to your prompt, or plays '
+        'a solo instrument.',
+    icon: Icons.piano_outlined,
+    selectedIcon: Icons.piano,
+    models: [ModelCatalog.mrt2Small],
+    tags: const ['Audio', 'Music', 'MIDI'],
+    builder: (_) => const JamPage(),
   ),
   UseCase(
     id: 'collider',

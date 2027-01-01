@@ -42,7 +42,8 @@ abstract final class MrtCtl {
   static const callbacks = 35;
   static const framesPlayed = 36;
   static const promptsApplied = 37;
-  static const used = 38;
+  static const solo = 38;
+  static const used = 39;
 }
 
 /// What the playback task is doing (`MrtCtl.state`).
@@ -185,6 +186,11 @@ class MusicAudio {
   int addi(int cell, [int v = 1]) => n.mrt_ctl_add_i32(_a, cell, v);
   double getf(int cell) => n.mrt_ctl_get_f32(_a, cell);
   void setf(int cell, double v) => n.mrt_ctl_set_f32(_a, cell, v);
+
+  /// Jam's Solo mode: the worker gates the output and ramps the note
+  /// guidance while no key is held (SoloShaper).
+  bool get solo => geti(MrtCtl.solo) != 0;
+  set solo(bool v) => seti(MrtCtl.solo, v ? 1 : 0);
 
   bool get paused => geti(MrtCtl.paused) != 0;
   set paused(bool v) => seti(MrtCtl.paused, v ? 1 : 0);

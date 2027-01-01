@@ -10,6 +10,7 @@ import '../../../app/services.dart';
 import '../../../core/inference/inference_worker.dart';
 import '../engine/mrt_engine.dart';
 import '../music_playback_controller.dart';
+import '../music_ui.dart';
 import 'collider_controller.dart';
 import 'collider_load_task.dart';
 import 'collider_math.dart';
@@ -18,23 +19,7 @@ import 'collider_surface.dart';
 import 'prompt_suggestions.dart';
 import 'timing_indicator.dart';
 
-const _audioTypes = XTypeGroup(
-  label: 'Audio',
-  extensions: [
-    'wav',
-    'mp3',
-    'm4a',
-    'flac',
-    'ogg',
-    'opus',
-    'aac',
-    'webm',
-    'mp4',
-  ],
-);
-const _wavType = XTypeGroup(label: 'WAV', extensions: ['wav']);
-
-const colliderCredits = 'Magenta RealTime by Google DeepMind (CC-BY 4.0)';
+const colliderCredits = musicCredits;
 
 class ColliderPage extends StatefulWidget {
   const ColliderPage({super.key});
@@ -151,14 +136,8 @@ class _ColliderPageState extends State<ColliderPage> {
   // ---- actions --------------------------------------------------------------------
 
   Future<void> _uploadAudio() async {
-    final f = await openFile(acceptedTypeGroups: const [_audioTypes]);
+    final f = await openFile(acceptedTypeGroups: const [audioTypes]);
     if (f != null) await c.addAudioPrompt(f.path);
-  }
-
-  String _stamp() {
-    final n = DateTime.now();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${n.year}${two(n.month)}${two(n.day)}-${two(n.hour)}${two(n.minute)}${two(n.second)}';
   }
 
   Future<void> _toggleRecord() async {
@@ -177,8 +156,8 @@ class _ColliderPageState extends State<ColliderPage> {
       return;
     }
     final loc = await getSaveLocation(
-      suggestedName: 'collider-${_stamp()}.wav',
-      acceptedTypeGroups: const [_wavType],
+      suggestedName: 'collider-${fileStamp()}.wav',
+      acceptedTypeGroups: const [wavType],
     );
     if (loc == null) return;
     try {
@@ -200,7 +179,7 @@ class _ColliderPageState extends State<ColliderPage> {
       context: context,
       barrierDismissible: false,
       builder: (_) =>
-          _RenderDialog(c: c, suggested: 'collider-${_stamp()}.wav'),
+          _RenderDialog(c: c, suggested: 'collider-${fileStamp()}.wav'),
     );
     if (msg != null) _snack(msg);
   }
@@ -290,7 +269,7 @@ class _ColliderPageState extends State<ColliderPage> {
                 foregroundColor: theme.colorScheme.error,
               ),
               icon: const Icon(Icons.stop_circle_outlined),
-              label: Text('REC ${_fmt(_recClock.elapsed)}'),
+              label: Text('REC ${formatClock(_recClock.elapsed)}'),
             )
           else
             OutlinedButton.icon(
@@ -313,82 +292,14 @@ class _ColliderPageState extends State<ColliderPage> {
     );
   }
 
-  String _fmt(Duration d) =>
-      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
-
-  Widget _status(BuildContext context) {
-    final theme = Theme.of(context);
-    final st = music.state.value;
-    Widget card(Widget child) => Card(
-      elevation: 0,
-      color: theme.colorScheme.secondaryContainer,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Padding(padding: const EdgeInsets.all(12), child: child),
-    );
-    if (missing.isNotEmpty && st == MusicSessionState.unloaded) {
-      return card(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Magenta RealTime model files are missing',
-              style: theme.textTheme.titleSmall,
-            ),
-            const SizedBox(height: 4),
-            for (final f in missing)
-              SelectableText(f, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 6),
-            Text(
-              'Download "Magenta RealTime 2 small" from the Models page.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-        ),
-      );
-    }
-    if (st == MusicSessionState.loading) {
-      return card(
-        const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Loading the model…'),
-            SizedBox(height: 6),
-            LinearProgressIndicator(),
-          ],
-        ),
-      );
-    }
-    if (st == MusicSessionState.error) {
-      return card(
-        Row(
-          children: [
-            Expanded(child: Text(music.error ?? 'Error')),
-            TextButton(onPressed: _load, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
-    if (st == MusicSessionState.unloaded && missing.isEmpty) {
-      return card(
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                c.evicted
-                    ? 'Another use case is using the model.'
-                    : 'The model is not loaded.',
-              ),
-            ),
-            FilledButton(onPressed: _load, child: const Text('Load model')),
-          ],
-        ),
-      );
-    }
-    if (music.rendering.value) {
-      return card(const Text('Rendering… live playback is paused.'));
-    }
-    return const SizedBox.shrink();
-  }
+  Widget _status(BuildContext context) => MusicStatusCard(
+    state: music.state.value,
+    missing: missing,
+    error: music.error,
+    evicted: c.evicted,
+    rendering: music.rendering.value,
+    onLoad: _load,
+  );
 
   Widget _bottomBar(BuildContext context) {
     final theme = Theme.of(context);
@@ -614,7 +525,7 @@ class _RenderDialogState extends State<_RenderDialog> {
   Future<void> _browse() async {
     final loc = await getSaveLocation(
       suggestedName: widget.suggested,
-      acceptedTypeGroups: const [_wavType],
+      acceptedTypeGroups: const [wavType],
     );
     if (loc != null) setState(() => _path.text = loc.path);
   }

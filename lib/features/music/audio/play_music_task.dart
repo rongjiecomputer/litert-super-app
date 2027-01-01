@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../../../core/inference/inference_worker.dart';
 import '../engine/conditioning.dart';
 import '../engine/mrt_engine.dart';
+import '../engine/solo_shaper.dart';
 import '../engine/wav_writer.dart';
 import '../musiccoca/musiccoca.dart';
 import 'music_audio.dart';
@@ -210,6 +211,15 @@ class _PlayLoop {
   final _profile = <String, double>{};
   List<double>? _appliedWeights;
 
+  /// Keys the UI holds down, as the note events said. A reset clears the
+  /// engine's note tracker; these are pressed again afterwards so a key held
+  /// across a preset change or a reset keeps sounding (as a new onset).
+  final _held = Uint8List(mrtPitches);
+
+  final _solo = SoloShaper();
+  var _soloOn = false;
+  var _baseSettings = const MrtSettings();
+
   void _prof(String stage, double ms) {
     _profile['${stage}_ms'] = (_profile['${stage}_ms'] ?? 0) + ms;
     _profile['${stage}_n'] = (_profile['${stage}_n'] ?? 0) + 1;
@@ -353,10 +363,13 @@ class _PlayLoop {
       switch (kind) {
         case NoteEvent.on:
           source.notes.noteOn(pitch);
+          if (pitch < mrtPitches) _held[pitch] = 1;
         case NoteEvent.off:
           source.notes.noteOff(pitch);
+          if (pitch < mrtPitches) _held[pitch] = 0;
         case NoteEvent.allOff:
           source.notes.allOff();
+          _held.fillRange(0, mrtPitches, 0);
       }
     }
     while (_recordInbox.isNotEmpty) {
@@ -375,7 +388,10 @@ class _PlayLoop {
   }
 
   void _applyControl() {
-    source.settings = audio.readSettings();
+    _baseSettings = audio.readSettings();
+    _soloOn = audio.solo;
+    if (!_soloOn) _solo.bypass(_baseSettings);
+    source.settings = _baseSettings;
     final seedGen = audio.geti(MrtCtl.seedGen);
     if (seedGen != _seenSeedGen) {
       _seenSeedGen = seedGen;
@@ -470,6 +486,9 @@ class _PlayLoop {
     _pending = null;
     audio.seti(MrtCtl.priming, 1);
     source.reset();
+    for (var p = 0; p < mrtPitches; p++) {
+      if (_held[p] != 0) source.notes.noteOn(p);
+    }
     audio.flush();
     audio.restartFadeIn();
     var written = 0;
@@ -493,9 +512,16 @@ class _PlayLoop {
   }
 
   Float32List? _generate() {
+    // Solo shaping advances once per generated frame, not per loop pass (the
+    // loop also spins while it waits for ring space).
+    final held = _soloOn && SoloShaper.anyHeld(source.notes);
+    if (_soloOn) {
+      source.settings = _solo.settingsFor(_baseSettings, held: held);
+    }
     final sw = Stopwatch()..start();
     final f = source.generateFrame();
     final ms = sw.elapsedMicroseconds / 1000;
+    if (f != null && _soloOn) _solo.applyGate(f, held: held);
     _prof('gen', ms);
     _times[_frames % _frameWindow] = ms;
     if (_timeCount < _frameWindow) _timeCount++;

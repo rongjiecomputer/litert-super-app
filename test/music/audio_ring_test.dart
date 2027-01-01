@@ -31,7 +31,7 @@ void main() {
   }
 
   test('control layout matches the native one', () {
-    expect(MrtCtl.used, 38);
+    expect(MrtCtl.used, 39);
   });
 
   test('write/read keeps order across wrap-around', () {

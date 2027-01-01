@@ -1,6 +1,6 @@
 # Music generation: Jam and Collider (Magenta RealTime 2 on LiteRT)
 
-Status: milestone 1 done (ports, MusicCoCa, engine, offline render); milestone 2 real-time playback done, Collider UI implemented (`lib/features/music/collider/`), Jam UI pending.
+Status: milestone 1 done (ports, MusicCoCa, engine, offline render); milestone 2 real-time playback done, Collider UI implemented (`lib/features/music/collider/`); milestone 3 Jam UI implemented (`lib/features/music/jam/`: QWERTY, on-screen piano, WinMM MIDI, Solo), Record and seed in place, Render for Jam pending (milestone 4).
 
 Recreates the Jam and Collider apps from Magenta RealTime 2
 (`third_party/magenta-realtime`, examples `jam/` and `collider/`) on top of
@@ -23,7 +23,8 @@ audio-to-audio, live audio input, virtual MIDI ports.
 | Perf bar | Best effort on the dev PC (GTX 1050, 3 GB VRAM). Offline render covers machines that are too slow. Show frame time as % of the 40 ms budget, dropout warning, buffer-size choice (2048/4096/8192 samples). |
 | App entry | Two use cases, `Jam` and `Collider`, sharing one MRT engine/controller. |
 | Audio out | Small native C lib (built via `hooks`): lock-free stereo float ring buffer written by the inference isolate, drained by a miniaudio 48 kHz callback. Underrun → zeros + dropped-frame counter. |
-| Notes input (Jam) | QWERTY keyboard, on-screen piano, hardware MIDI devices (WinMM). Velocity ignored. |
+| Notes input (Jam) | QWERTY keyboard, on-screen piano, hardware MIDI devices (WinMM). Velocity ignored. Notes travel UI isolate → native note queue → inference isolate like the other live parameters; a key held across a model reset is pressed again after it. |
+| Solo shaping | The output gate and the note-CFG ramp run per generated frame in the inference isolate (`SoloShaper`, `engine/solo_shaper.dart`), not in the audio callback as in the reference Jam: the ring sits between the two here, so shaping follows the notes at generation time (40 ms granularity, a gate that opens with the note instead of before it). One extra control cell (`MrtCtl.solo`) carries the mode. |
 
 ## Features
 
@@ -86,6 +87,39 @@ Measured on the GTX 1050 (`integration_test/music_collider_test.dart`, env
   launch with a CPU one), so dealing a deck card never encodes during play.
   Typed prompts are added to the cache when first encoded.
 
+### Jam status
+Done: one prompt (text or audio file) with a 400 ms typing debounce, Enter or
+leaving the box sends at once (and only when the prompt changed), the model
+resets after every applied prompt, preset rocker over the 39 genre / 28
+instrument prompts (wraps, follows a typed prompt that matches a preset),
+page colour from the prompt's first character, Jam/Solo tabs, Chaos elastic
+slider (0.5/1.0/2.0 temperature with top-k 10/100/500, springs back to the
+middle), Volume, Notes/Style strength (0-5, defaults 2.4/1.6), drums CFG 4.0,
+settings drawer (temperature, top-k, Auto-Strum, No drums, seed, restore
+defaults), Play/Reset, Record to WAV, buffer menu, frame-time % and dropout
+warning, level meter, state persisted (`params.jam`: settings, mode, prompt,
+rocker index, octave, MIDI device).
+
+Notes: the computer keyboard plays from C4 (A W S E D F T G Y H U J K O L P ;
+by physical key position, Z/X move the octave, -4..+4), the piano is
+clickable with glissando and multi-touch, a MIDI device (WinMM
+`midiInOpen`, `NativeCallable.listener`, polled every 2 s for hot-plug) turns
+the computer keyboard off and shows C3..C5 widened by octaves when a note falls
+outside. Several sources on one pitch are reference-counted, so the engine
+hears one press. The first note starts playback. Releasing everything happens
+on focus loss, a hidden page, a closed device and dispose.
+
+Solo: `SOLO ` prefix on text prompts (an empty prompt is `silence`), unmask
+width 127, output gate open while any key is held and fading linearly over 2 s
+after the last release, note CFG at the slider value while held and ramping to
+50 over the same 2 s, pause after 30 s without a note (a note resumes it).
+
+Differences from the original: the page has no model selector (the Models page
+downloads, the banner loads), the MIDI menu lists WinMM inputs by name, Render
+is not offered in Jam (the offline render takes no notes; a notes-free render
+is the same as Jam mode without keys) and a blur in the prompt box sends only
+if the text changed (the original re-sends and resets every time).
+
 #### Development
 The Models page downloads the converted files from HF. To run against local exports set the environment variable
 `MRT_MODEL_DIR` to the folder with the `.tflite` files (e.g.
@@ -94,14 +128,17 @@ The Models page downloads the converted files from HF. To run against local expo
 `spectrostream_decoder_step_v3.tflite`) before starting the app. MusicCoCa
 comes from `<MRT_MODEL_DIR>/musiccoca` if it exists, else from
 `~/.litert-lm/models/mrt2-small/musiccoca`. Tests:
-`flutter test test/music/collider_test.dart`; on-device smoke test:
+`flutter test test/music/collider_test.dart test/music/jam_test.dart
+test/music/jam_widgets_test.dart`; on-device smoke tests:
 `flutter test integration_test/music_collider_test.dart -d windows
---dart-define=MRT_DIR=tools/mrt/.out`.
+--dart-define=MRT_DIR=tools/mrt/.out`, and
+`integration_test/music_jam_test.dart` (real engine: Solo gate, held key across
+a preset change, Jam mode).
 
 ## Milestones
 1. `tools/mrt/` exporter with JAX parity checks; Dart engine that renders N seconds to WAV from a text prompt; profile on WebGPU and decide graph layout and precision.
 2. Native ring buffer + miniaudio real-time playback; Collider UI.
-3. Jam UI with QWERTY, piano and WinMM MIDI; Solo mode.
+3. Jam UI with QWERTY, piano and WinMM MIDI; Solo mode. **Done.**
 4. Record, seed, render button polish; host converted models on HF.
 
 ## Reference facts

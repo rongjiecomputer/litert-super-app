@@ -147,6 +147,7 @@ class MusicPlaybackController {
   int _bufferFrames = 4096;
   MrtSettings _settings = const MrtSettings();
   int _seed = 0;
+  var _solo = false;
   var _slots = const <PromptSlot>[];
   var _slotSignature = const <String?>[];
   var _promptGeneration = 0;
@@ -184,6 +185,7 @@ class MusicPlaybackController {
         ..volumeDb = _volumeDb
         ..virtualCapacity = _bufferFrames
         ..writeSettings(_settings)
+        ..solo = _solo
         ..setSeed(_seed)
         ..setWeights([for (final s in _slots) s.weight]);
       audio.start();
@@ -298,7 +300,8 @@ class MusicPlaybackController {
 
   void togglePlay() => _wantPlay ? pause() : play();
 
-  /// Clears the model's state (and notes), then fades the music back in.
+  /// Clears the model's state, then fades the music back in. Keys that are
+  /// still held down keep sounding (the task presses them again).
   void reset() {
     final a = _audio;
     if (a == null) return;
@@ -334,6 +337,15 @@ class MusicPlaybackController {
   }
 
   MrtSettings get settings => _settings;
+
+  /// Jam's Solo mode (output gate and note-guidance ramp, see SoloShaper).
+  /// Unmask width and the `SOLO` prompt prefix are the caller's business.
+  void setSolo(bool on) {
+    _solo = on;
+    _audio?.solo = on;
+  }
+
+  bool get solo => _solo;
 
   /// Unsigned 32-bit; restarts the noise stream right away.
   void setSeed(int seed) {
