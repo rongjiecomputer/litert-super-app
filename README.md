@@ -280,3 +280,7 @@ multi-graph TTS pipelines, load a `WorkerEngine` into the worker instead
    - A page that reuses `InferenceOptionsPanel` and `MetricsPanel`.
 3. Register it in `lib/app/use_cases.dart` by setting a `builder`. Entries
    without a builder show as "Planned" on Home.
+
+## License
+
+App code: MIT (see `LICENSE`). Models keep their own licenses; the Magenta RealTime 2 conversion is CC-BY-4.0, derived from Google DeepMind's [google/magenta-realtime-2](https://huggingface.co/google/magenta-realtime-2) (see [rjxl/magenta-realtime-2-litert](https://huggingface.co/rjxl/magenta-realtime-2-litert)).

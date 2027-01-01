@@ -177,47 +177,44 @@ abstract final class ModelCatalog {
     ],
   );
 
-  // Converted Magenta RealTime 2 graphs are not published yet: the repo name
-  // is a placeholder, so a download fails with a 404 until they are hosted.
-  // For development, point MRT_MODEL_DIR at tools/mrt/.out (docs/music.md).
-  static const _mrtRepo = 'litert-community/magenta-realtime-2-small-litert';
+  // Converted graphs: https://huggingface.co/rjxl/magenta-realtime-2-litert
+  // (derived from google/magenta-realtime-2, CC-BY-4.0). MusicCoCa is fetched
+  // unmodified from Google's repo, pinned to the revision the port was
+  // validated against. For development, point MRT_MODEL_DIR at tools/mrt/.out.
+  static const _mrtRepo = 'rjxl/magenta-realtime-2-litert';
   static const _mrtUrl = 'https://huggingface.co/$_mrtRepo/resolve/main';
   static const _musicCocaUrl =
-      'https://huggingface.co/google/magenta-realtime-2/resolve/main/musiccoca';
+      'https://huggingface.co/google/magenta-realtime-2/resolve/mrt2-2.1.0/'
+      'musiccoca';
 
-  /// Magenta RealTime 2 small (generator + SpectroStream decoder, int8
-  /// weights) with the MusicCoCa prompt encoders. The audio-prompt graphs
-  /// are optional: text-only sessions never open them.
+  /// Magenta RealTime 2 small: fused generator (int8 weights) + SpectroStream
+  /// decoder, with the MusicCoCa prompt encoders. The audio-prompt graphs are
+  /// optional: text-only sessions never open them. The fp32 generator is an
+  /// optional ~930 MB add-on for GPUs with the memory bandwidth for it: the
+  /// collider uses it when the file is present.
   static const mrt2Small = ModelSpec(
     id: 'mrt2-small',
     name: 'Magenta RealTime 2 small (music)',
     description:
-        'Real-time music generation, 48 kHz stereo at 25 frames/s. Temporal '
-        'and depth_frame generator in dynamic-range int8, SpectroStream '
-        'decoder, and the MusicCoCa text/audio prompt encoders.',
+        'Real-time music generation, 48 kHz stereo at 25 frames/s. Fused '
+        'generator in dynamic-range int8, SpectroStream decoder, and the '
+        'MusicCoCa text/audio prompt encoders.',
     hfRepo: _mrtRepo,
-    fileName: 'mrt2_small_temporal_b1_dyn8.tflite',
+    fileName: 'mrt2_small_fused_b1_dyn8.tflite',
     approxBytes:
-        201768688 +
-        36747200 +
-        159072384 +
-        418674324 +
-        86166664 +
-        72422108 +
-        517448 +
-        8729640 +
-        370935584,
-    license: 'CC-BY-4.0 (Magenta RealTime, Google DeepMind)',
+        238496912 + 159072384 + 418674324 + 86166664 + 72422108 + 517448,
+    license: 'CC-BY-4.0 (Magenta RealTime 2, Google DeepMind)',
     extraFiles: [
-      ModelFile(
-        'mrt2_small_depth_frame_b1_dyn8.tflite',
-        '$_mrtUrl/mrt2_small_depth_frame_b1_dyn8.tflite',
-        36747200,
-      ),
       ModelFile(
         'spectrostream_decoder_step_v3.tflite',
         '$_mrtUrl/spectrostream_decoder_step_v3.tflite',
         159072384,
+      ),
+      ModelFile(
+        'mrt2_small_fused_b1.tflite',
+        '$_mrtUrl/mrt2_small_fused_b1.tflite',
+        939446224,
+        optional: true,
       ),
       ModelFile(
         'musiccoca/text_encoder.tflite',

@@ -18,7 +18,7 @@ audio-to-audio, live audio input, virtual MIDI ports.
 | Precision | Generator: dynamic-range int8 (`*_dyn8.tflite`), ~4× smaller and ~25% faster than fp32; diverges from fp32 after a few notes but sounds musically fine (listened 2027-01-01). Decoder: fp32 only (dyn8 is 12 dB SNR). The GTX 1050 has no fp16 shaders, and fp16 weight-only export is a no-op. |
 | Validation | Teacher-forced parity against the JAX reference (`magenta_rt/jax`) run on this PC; plus listening. |
 | MusicCoCa | Use Google's `.tflite` files as-is. Text encoder + mapper + quantizer stay resident during a session; audio preprocessor + music encoder load on demand for an audio prompt and close afterwards. The text encoder is only correct on WebGPU with a LiteRT build that includes the ML Drift rank-2 + rank-3 constant broadcast fix (upstream `4fb4ac63c`, 2026-12-08). |
-| Distribution | Converted models hosted on our own HF repo, downloaded into `~/.litert-lm/models/<id>/`; MusicCoCa downloaded from Google's HF repo. Credit Google DeepMind / Magenta RT (CC-BY-4.0). |
+| Distribution | Converted models hosted at `rjxl/magenta-realtime-2-litert` (fused dyn8 + fp32, decoder), downloaded into `~/.litert-lm/models/<id>/`; MusicCoCa downloaded unmodified from Google's HF repo (pinned to `mrt2-2.1.0`). The fp32 fused graph (~930 MB) is an optional file: when it is present the Collider uses it (`MRT_PRECISION=dyn8|fp32` overrides). Credit Google DeepMind / Magenta RT (CC-BY-4.0). |
 | Platforms | Windows (LiteRT WebGPU) required. macOS/Android not required for v1. |
 | Perf bar | Best effort on the dev PC (GTX 1050, 3 GB VRAM). Offline render covers machines that are too slow. Show frame time as % of the 40 ms budget, dropout warning, buffer-size choice (2048/4096/8192 samples). |
 | App entry | Two use cases, `Jam` and `Collider`, sharing one MRT engine/controller. |
@@ -87,9 +87,7 @@ Measured on the GTX 1050 (`integration_test/music_collider_test.dart`, env
   Typed prompts are added to the cache when first encoded.
 
 #### Development
-The converted models are not published yet (`ModelCatalog.mrt2Small` points at
-a placeholder repo). The Collider page lists the missing files and does not
-load. To run against local exports set the environment variable
+The Models page downloads the converted files from HF. To run against local exports set the environment variable
 `MRT_MODEL_DIR` to the folder with the `.tflite` files (e.g.
 `tools/mrt/.out`; the default mode needs
 `mrt2_small_fused_b1_dyn8.tflite` and

@@ -238,6 +238,18 @@ class ColliderModelLocation {
     );
   }
 
+  /// Generator options: fp32 when `MRT_PRECISION=fp32`, or when the optional
+  /// fp32 fused graph was downloaded and `MRT_PRECISION` does not say dyn8.
+  MrtOptions options({Map<String, String>? environment}) {
+    final want = (environment ?? Platform.environment)['MRT_PRECISION'];
+    final fp32 = switch (want?.trim().toLowerCase()) {
+      'fp32' => true,
+      'dyn8' => false,
+      _ => File(p.join(paths.dir, paths.fused)).existsSync(),
+    };
+    return MrtOptions(precision: fp32 ? MrtPrecision.fp32 : MrtPrecision.dyn8);
+  }
+
   /// Required files that are not there (absolute paths), for the generator
   /// mode and precision of [options].
   List<String> missing(MrtOptions options) {

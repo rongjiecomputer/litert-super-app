@@ -58,13 +58,15 @@ class _ColliderPageState extends State<ColliderPage> {
     super.initState();
     final s = AppServices.instance;
     location = ColliderModelLocation.resolve();
-    missing = location.missing(const MrtOptions());
+    final options = location.options();
+    missing = location.missing(options);
     music = MusicPlaybackController(
       paths: location.paths,
       label: 'Collider',
+      options: options,
       loadTaskFactory: () => ColliderLoadTask(
         location.paths,
-        const MrtOptions(),
+        options,
         p.join(s.paths.cache, 'music', 'musiccoca_text.bin'),
         allSuggestions,
       ),
@@ -320,9 +322,9 @@ class _ColliderPageState extends State<ColliderPage> {
               SelectableText(f, style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
             Text(
-              'The converted models are not published yet. For development '
-              'set MRT_MODEL_DIR to a folder with them (e.g. tools/mrt/.out) '
-              'and restart the app.',
+              'Download "Magenta RealTime 2 small" from the Models page, or '
+              'for development set MRT_MODEL_DIR to a folder with the '
+              'converted files (e.g. tools/mrt/.out) and restart the app.',
               style: theme.textTheme.bodySmall,
             ),
           ],
